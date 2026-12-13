@@ -1,0 +1,5 @@
+{
+  "title": "Soundmark",
+  "description": "Local music analysis, editable vocal timing, stems and production cues for NVIDIA GPUs.",
+  "icon": "icon.svg"
+}

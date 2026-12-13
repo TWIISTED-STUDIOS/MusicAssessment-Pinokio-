@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soundmark · Pinokio</title>
+<link rel="stylesheet" href="style.css">
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<main>
+<div id="alert" hidden role="alert"></div>
+<section id="home">
+<div class="intro"><div class="eyebrow">LOCAL STUDIO &nbsp; / &nbsp; 01</div><h1>Inside the track.</h1><p>Separate instruments, map the beat and edit vocal cues on one timeline.</p><canvas id="art" width="1050" height="400"></canvas><div class="legend"><i></i> Vocals <i></i> Drums <i></i> Bass <i></i> Other</div></div>
+<form id="upload" class="panel">
+<div class="between"><h2>New analysis</h2><button id="back" type="button" hidden>Cancel</button></div>
+<label id="drop"><input type="file" id="file" name="file" accept="audio/*,.flac,.m4a,.aif,.aiff,.ogg" required><strong id="chosen">Drop audio or browse</strong><small>WAV, MP3, FLAC, M4A · up to 15 minutes</small></label>
+<div class="grid">
+<label>Analysis<select id="mode" name="mode"><option value="full">Full · four stems</option><option value="quick">Quick · mix only</option></select></label>
+<label>Transcription<select name="model" id="model"><option value="turbo">Whisper Turbo</option><option value="small.en">Small · English</option><option value="base.en">Base · English</option><option value="off">Off</option></select></label>
+<label>Voice groups<select name="voices"><option value="2">2 performers</option><option value="1">1 performer</option><option value="3">3 performers</option><option value="4">4 performers</option><option value="0">Leave unassigned</option></select></label>
+<label>Beats per bar<select name="meter"><option value="4">4 · regular</option><option value="3">3 · regular</option><option value="0">Use raw predictions</option></select></label></div>
+<label>Timed lyrics · optional<input id="subtitle" type="file" name="subtitle" accept=".srt,.vtt"></label>
+<label class="check"><input type="checkbox" name="cpu" value="true"> Force CPU processing</label>
+<button id="analyse" class="primary wide">Analyse track &nbsp; →</button>
+<small id="hint">Your audio stays local. Small English downloads on first use.</small>
+</form></section>
+<section id="progress" class="panel" hidden><div class="eyebrow">PROCESSING LOCALLY</div><h2 id="stage"></h2><div class="bar"></div><p>See the Pinokio terminal for processing progress.</p></section>
+<section id="studio" hidden>
+<div class="between wrap"><div><div class="eyebrow" id="tag"></div><h1 id="title"></h1></div>
+<div class="actions"><button id="save">Save edits</button><button id="align">Align English</button><select id="package" aria-label="Export contents"><option value="false">Analysis</option><option value="true">Analysis + WAVs</option></select><button id="export" class="primary">Export ZIP ↓</button></div></div>
+<div id="stats"></div><div id="notice" hidden></div>
+<div class="panel timeline">
+<div class="transport"><button id="play" aria-label="Play or pause">▶︎</button><b id="clock"></b><span id="total"></span><select id="source" aria-label="Solo track"></select><button id="loop">Loop cue</button><span class="spacer"></span><label>Zoom <input type="range" id="zoom" min="1" max="20" value="1" step=".5"></label></div>
+<div id="scroller"><canvas id="lanes"></canvas></div><audio id="audio" preload="auto"></audio>
+<div id="readout"></div>
+</div>
+<div class="panel editor">
+<div class="tabs"><button class="active">Vocal cues</button><button>Sections</button><button>Director markers</button><button>Pitch & energy</button><span class="spacer"></span><button id="add">＋ Add cue</button></div>
+<div id="help"></div><div id="table"></div>
+</div></section>
+</main>
+<script src="studio.js"></script></html>

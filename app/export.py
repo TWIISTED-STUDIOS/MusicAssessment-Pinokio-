@@ -1,0 +1,77 @@
+import csv,json,zipfile,io,mido
+from pipeline import *
+def clock(t):
+    n=round(t*1000)
+    return f'{n//3600000:02}:{n//60000%60:02}:{n//1000%60:02}.{n%1000:03}'
+
+def midi(notes,program=53):
+    m=mido.MidiFile(ticks_per_beat=500)
+    tr=mido.MidiTrack();m.tracks.append(tr)
+    tr.append(mido.MetaMessage('set_tempo',tempo=500000))
+    tr.append(mido.Message('program_change',program=program))
+    pos=0
+    for a,b,n in notes:
+        start=max(pos,round(a*1000));end=max(start+1,round(b*1000))
+        tr.append(mido.Message('note_on',note=int(n),velocity=88,time=start-pos))
+        tr.append(mido.Message('note_off',note=int(n),time=end-start));pos=end
+    buf=io.BytesIO();m.save(file=buf);return buf.getvalue()
+
+def melody(pitch):
+    notes=[]
+    for t,f in pitch:
+        n=round(69+12*np.log2(f/440))
+        if notes and notes[-1][2]==n and t-notes[-1][1]<.025:notes[-1][1]=t+.02
+        else:notes.append([t,t+.02,n])
+    return [r for r in notes if r[1]-r[0]>=.09]
+
+def markers(p):
+    m=[]
+    for s in p['sections']:m.append((s['start'],'Section',s['label']))
+    for c in p['cues']:m.append((c['start'],'Performance',c['role']+' / '+c['text']))
+    for t in p['downbeats']:m.append((t,'Downbeat','Movement or cut'))
+    energy=p['tracks']['mix']['levels']
+    for i in range(10,len(energy)-10,10):
+        diff=np.mean(energy[i:i+10])-np.mean(energy[i-10:i])
+        if abs(diff)>4:m.append((i/10,'Dynamics','Light up' if diff>0 else 'Hold / pull back'))
+    return [dict(time=t,kind=k,note=n) for t,k,n in sorted(m)]
+
+def bundle(folder,p,stems):
+    dst=folder/('Studio.zip' if stems else 'Analysis.zip')
+    tmp=dst.with_suffix('.part')
+    with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED,compresslevel=2,allowZip64=True) as z:
+        def table(name,keys,rows):
+            buf=io.StringIO();w=csv.writer(buf);w.writerow(keys)
+            for r in rows:
+                vals=[r[k] for k in keys]
+                w.writerow(["'"+s if isinstance(s,str) and s.lstrip().startswith(('=','+','-','@')) else s for s in vals])
+            z.writestr(name+'.csv',buf.getvalue())
+        def dump(name,x):z.writestr(name+'.json',json.dumps(x,ensure_ascii=False,allow_nan=False))
+        marks=markers(p)
+        dump('MASTER_TIMELINE',{**p,'markers':marks,'timeUnit':'seconds from decoded start','estimates':True})
+        table('Markers',['time','kind','note'],marks)
+        table('Vocalists',['start','end','role','text'],p['cues'])
+        table('Chords',['start','end','label'],p['chords'])
+        table('Beats',['time','downbeat'],[{'time':t,'downbeat':t in p['downbeats']} for t in p['beats']])
+        energy=[dict(time=i/10,**{k:v['levels'][i] for k,v in p['tracks'].items()}) for i in range(len(p['tracks']['mix']['levels']))]
+        table('Energy',['time',*p['tracks']],energy)
+        vtt='WEBVTT\n\n';srt='';words=[];phones=[]
+        for i,c in enumerate(p['cues'],1):
+            t=clock(c['start'])+' --> '+clock(c['end'])
+            vtt+=t+'\n'+c['text']+'\n\n'
+            srt+=str(i)+'\n'+t.replace('.',',')+'\n'+c['text']+'\n\n'
+            for w in c.get('words',[]):
+                words.append(dict(**w,role=c['role'],cue=i))
+                phones.extend(dict(**q,role=c['role'],cue=i,word=w['text']) for q in w.get('phones',[]))
+        z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
+        dump('Words',words);dump('Phones',phones)
+        z.writestr('Pulse.mid',midi([(t,t+.04,84 if t in p['downbeats'] else 72) for t in p['beats']],115))
+        z.writestr('Pitch.mid',midi(melody(p['pitch'])))
+        report=['# '+p['title'],'',f"Duration {p['duration']} seconds · {p['bpm']} BPM · {p['key']} · {p['lufs']} LUFS",
+          '', '## Arrangement and performance cues','']
+        report += [f"- {clock(m['time'])}  {m['kind']} — {m['note']}" for m in marks if m['kind']!='Downbeat']
+        report+=['','Beat, chord, pitch, phoneme, voice and energy boundaries are estimates. Voice clusters can reflect register or processing. Confirm performers and sync by ear. Bright hits include cymbals and claps. Pitch MIDI follows the dominant pitch. MIDI uses absolute time at 120 BPM. Energy uses 100 ms mono RMS in dBFS.','',*p['errors']]
+        z.writestr('Director.md','\n'.join(report))
+        if stems:
+            for k in p['tracks']:z.write(folder/(k+'.wav'),k+'.wav',compress_type=zipfile.ZIP_STORED)
+    tmp.replace(dst)
+    return dst
