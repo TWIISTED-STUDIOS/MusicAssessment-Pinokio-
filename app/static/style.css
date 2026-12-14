@@ -62,3 +62,10 @@ main{width:92%;max-width:1520px;margin:30px auto}#home{max-width:1120px;margin:5
 #modelSummary small,#modelDetail small{display:block;margin-top:5px;color:#355852}
 #modelDetail .actions{flex-wrap:wrap;margin:8px 0}
 #modelDetail button{font-size:12px;font-variant-numeric:tabular-nums}
+#optimPanel{margin:16px 0;padding:18px;border:1px solid #c5dcd6;border-radius:12px;background:#f5faf8}
+#optimPanel small,#precisionRows label small{display:block;margin-top:6px}
+#optimBars{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:20px;font-size:13px;font-weight:600;color:#23564f}
+#optimBars>div{padding-top:18px}
+#optimBars progress{display:block;width:100%;height:12px;accent-color:#137665;margin-top:5px}
+#optimLinks{flex-wrap:wrap;margin-top:12px}
+#optimResult{color:#145d53;font-weight:600}

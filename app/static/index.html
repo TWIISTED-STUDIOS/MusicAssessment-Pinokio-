@@ -2,9 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soundmark 6.6 · Pinokio</title>
+<title>Soundmark 6.7 · Pinokio</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.6</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.7</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
 <main>
 <div id="alert" hidden role="alert"></div>
 <section id="home">
@@ -44,6 +44,10 @@
 <div class="between wrap"><strong id="summary"></strong><div class="actions"><button id="undo" hidden>Undo last pass</button><button id="repair">Repair English</button></div></div>
 <div id="metrics"></div>
 <div class="between wrap"><strong>Lip sync</strong><div class="actions"><button id="sync">Check lip sync</button><button class="primary" id="neural">Compare neural timing</button></div></div>
+<section id="optimPanel" hidden>
+<div class="between wrap"><div><b>Timing overview</b><small id="optimInfo"></small></div><button class="primary" id="optimise">Optimise timing</button></div>
+<div id="optimBars"></div><div id="optimLinks" class="actions"></div>
+<small id="optimResult" role="status"></small></section>
 <small id="syncHint">Compare saved boundaries with two local fits. Keeps your lyrics, edits and Undo snapshot.</small>
 <section id="syncPanel" hidden>
 <div id="syncStats"></div>
@@ -58,7 +62,7 @@
 <div class="actions"><button id="selectedTiming">Apply selected</button><button id="stopTiming">Stop preview</button></div></details></section>
 <details id="syncReview"><summary>Listen and adjust timing</summary>
 <div class="syncGrid">
-<div><select id="syncFilter" aria-label="Filter word checks"><option value="priority">Priority checks</option><option value="neural">Neural disagreements</option><option value="mixed">Mixed evidence</option><option value="phrase">Qwen disagrees</option><option value="variant">Pronunciation alternatives</option><option value="window">Clip boundaries</option><option value="edges">Early or late</option><option value="uncertain">Inconclusive checks</option><option value="partial">Fewer than two fits</option><option value="delivery">Held vowels and rapid lines</option><option value="all">All words</option></select>
+<div><select id="syncFilter" aria-label="Filter word checks"><option value="priority">Priority checks</option><option value="neural">Neural disagreements</option><option value="mixed">Mixed evidence</option><option value="phrase">Qwen disagrees</option><option value="variant">Pronunciation alternatives</option><option value="unavailable">Missing phrase times</option><option value="recovered">Recovered times</option><option value="window">Clip boundaries</option><option value="edges">Early or late</option><option value="uncertain">Inconclusive checks</option><option value="partial">Fewer than two fits</option><option value="delivery">Held vowels and rapid lines</option><option value="all">All words</option></select>
 <div id="syncList"></div></div>
 <div id="syncDetail">
 <b id="syncPhrase"></b><p id="syncReason"></p><div id="modelDetail" hidden></div>

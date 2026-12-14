@@ -72,6 +72,7 @@ def bundle(folder,p,stems):
         if p.get('sync'):
             sync=p['sync']
             dump('LipSync',sync)
+            if sync.get('optimisation'):dump('Optimisation',sync['optimisation'])
             if sync.get('neural'):
                 dump('NeuralTiming',dict(**sync['neural'],words=[
                     dict(cue=w['cue'],index=w['index'],text=w['text'],start=w['start'],end=w['end'],

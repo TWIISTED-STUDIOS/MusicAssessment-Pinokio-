@@ -269,7 +269,7 @@ function review(q){
  }
 }
 $('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
-for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','neural','phrase','fine','precision','selectedTiming'])$(action).onclick=async()=>{
+for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','neural','phrase','optimise','fine','precision','selectedTiming'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
  if(action==='precision'||action==='selectedTiming'){
@@ -278,7 +278,7 @@ for(const action of ['repair','reference','undo','choices','guide','recheck','sp
    if(!picks.length)return note('Select a suggested change first.')
    stopPreview();form.append('choices',JSON.stringify(picks))
  }
- if(action==='sync'||action==='neural'||action==='phrase'||action==='fine'){
+ if(action==='sync'||action==='neural'||action==='phrase'||action==='optimise'||action==='fine'){
    if(action==='phrase'&&!project.sync.neural.phrase)$('stage').textContent='Preparing Qwen3…'
    if(dirty)return note('Save your timeline edits first.')
    stopPreview()
@@ -535,6 +535,7 @@ function renderSync(){
  $('neural').title=project.tracks.vocals?'Run all checks using the mix and isolated vocals':'Requires full analysis with vocals'
  $('syncPanel').hidden=!r
  $('syncHint').hidden=!!r
+ renderOverview(r)
  if(!r)return
  renderPrecision(r)
  const n=r.neural
@@ -587,7 +588,7 @@ function renderWords(){
  const mode=$('syncFilter').value
  const rank=w=>w.flags.includes('Check nearby audio')?0:w.refits===0?1:w.refits===2?2:3
  const size=w=>Math.max(Math.abs(w.startDeltaMs||0),Math.abs(w.endDeltaMs||0))
- const list=project.sync.words.filter(w=>mode==='all'||(mode==='phrase'?w.neural?.phraseStatus==='Qwen disagrees':mode==='variant'?w.neural?.variant:mode==='mixed'?w.neural?.status==='Mixed':mode==='neural'?w.neural?.status==='Check timing':mode==='window'?w.window?.length:mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
+ const list=project.sync.words.filter(w=>mode==='all'||(mode==='unavailable'?w.neural?.phraseStatus==='Unavailable':mode==='recovered'?w.neural?.recovered:mode==='phrase'?w.neural?.phraseStatus==='Qwen disagrees':mode==='variant'?w.neural?.variant:mode==='mixed'?w.neural?.status==='Mixed':mode==='neural'?w.neural?.status==='Check timing':mode==='window'?w.window?.length:mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
  if(mode==='priority')list.sort((a,b)=>rank(a)-rank(b)||size(b)-size(a))
  $('syncList').replaceChildren()
  $('syncDetail').hidden=!list.length
@@ -704,13 +705,13 @@ boot()
 
 $('stopTiming').onclick=stopPreview
 function renderPrecision(r){
- const plan=r.proposals||[],strong=plan.filter(x=>x.auto).length
+ const plan=(r.proposals||[]).filter(x=>x.gains),strong=plan.filter(x=>x.auto).length
  $('precision').hidden=!strong
  $('precision').textContent='Apply strong matches ('+strong+')'
  $('precisionReview').hidden=!plan.length
  $('precisionInfo').textContent=r.source!=='vocals'?'Requires an isolated vocal track.':
    project.transcript==='Reviewed'?'Reviewed timings are protected.':
-   !r.proposals?'Run Check lip sync to find repair options.':
+   !r.proposals||r.proposals.some(x=>!x.gains)?'Run Optimise timing to evaluate suggestions from older scans.':
    !plan.length?'No further moves passed the timing safeguards.':
    strong+' strong · '+(plan.length-strong)+' for listening. Strong matches have two close fits and a clearer sound change. Applying a pass replaces the previous Undo snapshot.'
  const last=r.repair
@@ -721,6 +722,11 @@ function renderPrecision(r){
    const row=document.createElement('div'),label=document.createElement('label'),box=document.createElement('input')
    row.className='actions';box.type='checkbox';box.value=x.id
    label.append(box,' '+x.old.toFixed(3)+'s · '+x.text+' '+x.edge+' '+(x.delta>0?'+':'')+x.delta+' ms'+(x.edges.length>1?' · linked':'')+(x.auto?' · strong':' · review')+(x.source==='phrase'?' · Qwen consensus':x.source==='neural'?' · neural suggestion':x.confirmed===true?' · neural support':x.confirmed===false?' · no neural consensus':''))
+   if(x.gains){
+     const gain=document.createElement('small')
+     gain.textContent=x.gains.map((v,i)=>v?'+'+v+' '+['strict','stable','neural','phrase','priority resolved'][i]:'').filter(Boolean).join(' · ')
+     label.append(gain)
+   }
    row.append(label)
    for(const t of ['Saved','Proposed']){
      const b=document.createElement('button')
@@ -730,5 +736,29 @@ function renderPrecision(r){
      row.append(b)
    }
    rows.append(row)
+ }
+}
+
+function renderOverview(r){
+ const n=r?.neural,q=n?.phrase,last=r?.optimisation
+ $('optimPanel').hidden=$('neural').disabled||project.transcript==='Reviewed'
+ $('optimInfo').textContent='Checks alternatives, applies only supported changes and protects edited lines. '+(q?'Reuses saved checks.':'Includes Qwen3 · 723 MB on first use.')+' A timing change replaces the Undo snapshot.'
+ const links=$('optimLinks'),bars=$('optimBars')
+ links.replaceChildren();bars.replaceChildren()
+ $('optimResult').textContent=last?(last.rollback?'Rolled back · '+last.reason:
+   last.applied+(last.applied===1?' move':' moves')+' applied · '+last.before+' → '+last.after+' words supported')+' · '+last.recovered+' phrase times recovered · '+last.locked+' protected lines · '+last.seconds+'s':''
+ if(!n)return
+ for(const [name,value,total] of [['Neural agreement',n.agreed,n.compared],['Strict checks',r.ready,r.total],['Phrase coverage',q?.compared,r.words.length]]){
+   if(value==null||!total)continue
+   const card=document.createElement('div'),meter=document.createElement('progress')
+   meter.max=total;meter.value=value;meter.setAttribute('aria-label',name)
+   card.append(name+' · '+value+'/'+total,meter);bars.append(card)
+ }
+ for(const [mode,name,count] of [['neural','Timing conflicts',n.conflict],['mixed','Mixed evidence',r.words.filter(w=>w.neural?.status==='Mixed').length],['unavailable','Missing phrase times',q?r.words.length-q.compared:0],['recovered','Recovered',r.words.filter(w=>w.neural?.recovered).length]]){
+   if(!count)continue
+   const button=document.createElement('button')
+   button.textContent=name+' · '+count
+   button.onclick=()=>{$('syncReview').open=true;$('syncFilter').value=mode;renderWords();$('syncReview').scrollIntoView({block:'start'})}
+   links.append(button)
  }
 }

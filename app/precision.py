@@ -48,7 +48,7 @@ def proposals(p,r,fits,y):
         if not row['review'] and not r.get('neural'):continue
         i,j=row['cue']-1,row['index']
         c=p['cues'][i];ws=c['words']
-        if any(c.get(k) for k in ('reviewed','edited','timingEdited','shiftWarning')):continue
+        if any(c.get(k) for k in ('reviewed','edited','timingEdited','precisionEdited','shiftWarning')):continue
         if inspect_cue(c)['missing'] or inspect_cue(c)['extra']:continue
         if r.get('neural'):
             from crosscheck import suggestions
@@ -104,7 +104,9 @@ def proposals(p,r,fits,y):
         keys={(item['cue'],k) for k,_ in item['edges']}
         if used.isdisjoint(keys) and not any(min(item['old'],item['new'])<max(q['old'],q['new']) and min(q['old'],q['new'])<max(item['old'],item['new']) for q in plan):
             plan.append(item);used.update(keys)
-    return plan
+    if not plan:return plan
+    from optimise import preflight
+    return preflight(p,r,fits,y,plan)
 
 def repair_precision(folder,p,choices):
     from sync_check import compute,sf,sig

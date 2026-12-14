@@ -221,14 +221,19 @@ def seed_missing(folder,p,progress):
         c.update(words=ws,alignment='Wav2Vec2 CTC')
 
 def align(folder,p,progress):
+    from optimise import protected
+    from copy import deepcopy
+    keep={i:deepcopy(c) for i,c in enumerate(p['cues']) if protected(c) and c.get('words')}
     try:seed_missing(folder,p,progress)
     except Exception as exc:p['errors'].append('Word anchor retry failed · '+str(exc)[:180])
 
+    for i,c in keep.items():p['cues'][i]=c
     progress('Aligning English words and phonemes')
     write_json(folder/'pending.json',p['cues'])
     try:
         subprocess.run([sys.executable,str(ROOT/'align.py'),str(folder)],check=True,timeout=1500)
         for row in json.loads((folder/'alignment.json').read_text('utf8')):
+            if row['index'] in keep:continue
             c=p['cues'][row['index']]
             before=inspect_cue(c)
             after=inspect_cue({**c,'words':row['words']})

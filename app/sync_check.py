@@ -107,13 +107,17 @@ def voice_review(cues,y,encode):
                 suggestions.append(dict(cue=i+1,start=cues[i]['start'],role=current,suggested=best))
     return suggestions,[dict(cue=i+1,start=cues[i]['start'],text=cues[i]['text']) for i in layers]
 
-def compute(p,fits,y,encode=None,previous=None,evidence=None):
+def signals(p,y):
     levels=20*np.log10(np.sqrt((y[:len(y)//160*160].reshape(-1,160)**2).mean(1))+1e-8)
     floor=max(-57.,float(np.percentile(levels,90))-30)
     voiced=np.zeros(len(levels),bool)
     for stamp,hz in p.get('pitch',[]):
         i=int(stamp*100)
         if hz>0:voiced[max(0,i-1):i+2]=True
+    return levels,voiced,floor
+
+def compute(p,fits,y,encode=None,previous=None,evidence=None,analysis=None,preview=False):
+    levels,voiced,floor=analysis or signals(p,y)
     rows=[];total=0;agrees=[];warnings=[]
     for i,c in enumerate(p['cues']):
         info=inspect_cue(c)
@@ -154,9 +158,10 @@ def compute(p,fits,y,encode=None,previous=None,evidence=None):
         from crosscheck import attach
         attach(result,evidence)
     if previous and previous.get('neural',{}).get('phrase') and 'phrase' in result.get('neural',{}):
-        for key in ('seconds','groups'):
+        for key in ('seconds','groups','retried'):
             if key in previous['neural']['phrase']:
                 result['neural']['phrase'][key]=previous['neural']['phrase'][key]
+    if preview:return result
     from precision import proposals
     result["proposals"]=proposals(p,result,fits,y)
     return result
