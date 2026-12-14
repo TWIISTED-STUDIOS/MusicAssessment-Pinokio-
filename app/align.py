@@ -94,20 +94,23 @@ def split_attempt(c,words,ws):
 if '--verify' in sys.argv:
     # Refit each line with some context outside the saved cue and a second
     # time scale. Subgroups use saved word ranges only to crop a wider window.
+    extra='--ensemble' in sys.argv
+    settings=((100,.11),(106,.07),(122,.065),(130,.12),(94,.09),
+              (110,.105),(119,.10),(127,.075)) if extra else ((115,.14),(142,.09))
     result=[]
     for i,c in enumerate(cues):
-        if i%8==0:print(f'Checking phoneme boundaries · line {i+1} of {len(cues)}',flush=True)
+        if i%(2 if extra else 8)==0:print(f'Checking phoneme boundaries · line {i+1} of {len(cues)}',flush=True)
         words=tokens(c['text'])
         a,b=c['start'],c['end']
         passes=[]
         if words and len(words)<=150 and b-a<25 and c.get('words'):
-            for rate,pad in ((115,.14),(142,.09)):
+            for rate,pad in settings:
                 def fit(lo,hi):
                     ws=c['words']
                     x=max(0,(a if not lo else ws[lo]['start'])-pad)
                     yend=min(len(y)/16000,(b if hi==len(words) else ws[hi-1]['end'])+pad)
                     result=attempt(words[lo:hi],x,yend,decoder=decoder,rates=[rate])
-                    if not result and hi-lo<=1:
+                    if not result and hi-lo<=1 and not extra:
                         result=attempt(words[lo:hi],x,yend,True,wide,rates=[180 if rate==115 else 220])
                     if result:
                         if abs(result[0]['start']-x)<.002:result[0]['clipStart']=True

@@ -28,7 +28,7 @@ def move(c,item,local):
         w=ws[j]
         if w[edge]!=item['old']:return False
         bounds={k:item['new'] if k==edge else w[k] for k in ('start','end')}
-        if not stretch(w,bounds['start'],bounds['end'],[] if item.get("source") in ("neural","phrase") else [f[j] for f in local]):return False
+        if not stretch(w,bounds['start'],bounds['end'],[] if item.get("source") in ("neural","phrase","pause") else [f[j] for f in local]):return False
     return not inspect_cue(c)['problems']
 
 def proposals(p,r,fits,y):
@@ -58,10 +58,10 @@ def proposals(p,r,fits,y):
                 if 0<=j+step<len(ws) and ws[j+step][other]==ws[j][edge]:
                     pair.append((by_word[i+1,j+step],other))
                 neighbours.append((edge,pair))
-            from consensus_timing import weighted,improves
-            for item in [*weighted(row,neighbours),*suggestions(row,neighbours)]:
+            from consensus_timing import weighted,improves,pauses
+            for item in [*pauses(row,neighbours,y),*weighted(row,neighbours),*suggestions(row,neighbours)]:
                 if item['source']=='phrase' and not improves(dict(neighbours)[item['edge']],item):continue
-                if item['auto']:
+                if item['auto'] and item['source']!='pause':
                     # A clearer acoustic transition must support a hands-free move.
                     item['auto']=contrast(item['new'])>contrast(item['old'])+.05
                 lo,hi=sorted([item['old'],item['new']])
@@ -99,14 +99,15 @@ def proposals(p,r,fits,y):
                 item['auto']=item['auto'] and item['confirmed'] and not r['neural'].get('phrase')
             out.append(item)
     # Do not stretch a word twice in the same pass.
+    if not out:return []
+    from optimise import preflight
+    out=preflight(p,r,fits,y,out)
     used=set();plan=[]
     for item in sorted(out,key=lambda x:(not x['auto'],not x.get('confirmed'),x.get('source')!='phrase',x['spread'])):
         keys={(item['cue'],k) for k,_ in item['edges']}
         if used.isdisjoint(keys) and not any(min(item['old'],item['new'])<max(q['old'],q['new']) and min(q['old'],q['new'])<max(item['old'],item['new']) for q in plan):
             plan.append(item);used.update(keys)
-    if not plan:return plan
-    from optimise import preflight
-    return preflight(p,r,fits,y,plan)
+    return plan
 
 def repair_precision(folder,p,choices):
     from sync_check import compute,sf,sig

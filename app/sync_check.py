@@ -10,10 +10,11 @@ from vocal_checks import backing
 
 VOWELS=set('AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW'.split())
 
-def refit(folder,p,progress):
+def refit(folder,p,progress,ensemble=False):
     write_json(folder/'pending.json',p['cues'])
     try:
         cmd=[sys.executable,str(ROOT/'align.py'),str(folder),'--verify']
+        if ensemble:cmd.append("--ensemble")
         with subprocess.Popen(cmd,stdout=subprocess.PIPE,text=True,encoding='utf8',errors='replace',env={**os.environ,'PYTHONIOENCODING':'utf8'}) as proc:
             try:
                 for entry in proc.stdout:

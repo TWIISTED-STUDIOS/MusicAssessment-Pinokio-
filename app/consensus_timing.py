@@ -105,3 +105,34 @@ def improves(edges,item):
                 (agrees(n['ctc']) or agrees(n['vocal']))):return False
         if pair_ok and n['status']!='Supported':gain=True
     return gain
+
+def pauses(row,neighbours,y):
+    """Split a joined edge only when the other word stays put across a quiet gap."""
+    for edge,pair in neighbours:
+        if len(pair)!=2:continue
+        other,key=pair[1]
+        if any(w.get('window') or w['delivery']=='Held vowel' or w['neural'].get('sustain')
+               or w['neural'].get('recovered') for w,_ in pair):continue
+        def estimates(w,k):
+            return [w['neural'][m][int(k=='end')] for m in ('ctc','vocal','mix','qwen')
+                    if w['neural'].get(m)]
+        votes=estimates(row,edge);fixed=estimates(other,key)
+        if len(votes)!=4 or len(fixed)!=4:continue
+        old=row[edge]
+        direction=1 if edge=='start' else -1
+        if min(direction*(v-old) for v in votes)<.055 or max(abs(v-old) for v in fixed)>.075:continue
+        spread=round(1000*(max(votes)-min(votes)))
+        if spread>110:continue
+        new=round(float(np.median(votes)),3)
+        delta=round((new-old)*1000)
+        if not 75<=abs(delta)<=240:continue
+        lo,hi=sorted((new,old))
+        def power(a,b):
+            x=y[max(0,round(a*16000)):round(b*16000)]
+            return float(np.mean(x*x)) if len(x) else 0.
+        gap=power(lo+.01,hi-.01)
+        sides=min(power(lo-.12,lo),power(hi,hi+.12))
+        if sides<1e-5 or gap>.08*sides:continue
+        yield dict(id=f"gap-{row['cue']}-{row['index']}-{edge}",cue=row['cue'],index=row['index'],
+                   text=row['text'],edge=edge,old=old,new=new,delta=delta,spread=spread,
+                   edges=[[row['index'],edge]],auto=True,confirmed=True,source='pause')

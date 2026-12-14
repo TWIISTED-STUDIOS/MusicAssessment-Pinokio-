@@ -109,7 +109,12 @@ def compare(folder,p,progress):
     aligner=Aligner(progress)
     groups=list(windows(p['cues'],p['duration']))
     by_key={(w['cue']-1,w['index']):w for w in r['words']}
-    for w in r['words']:w['neural']['qwen']=None
+    r.pop('optimisation',None)
+    r.pop('listeningQueue',None)
+    for w in r['words']:
+        w.pop('secondOpinion',None)
+        w['neural'].pop('recovered',None)
+        w['neural']['qwen']=None
     for num,(group,a,b) in enumerate(groups,1):
         progress(f'Qwen3 · phrase {num} of {len(groups)}')
         keys=[(i,j) for i in group for j in range(len(p['cues'][i]['words']))]

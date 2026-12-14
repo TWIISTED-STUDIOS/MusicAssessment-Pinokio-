@@ -91,6 +91,11 @@ def run(folder,p,progress):
         else:
             p.update(trial)
             report['applied']=len(p['sync']['repair']['changes'])
+    from ensemble import audit,listening_queue
+    report['strictBefore']=r['ready']
+    report['strictAfter']=p['sync']['ready']
+    report['secondOpinion']=audit(folder,p,fits,y,progress)
+    p['sync']['listeningQueue']=listening_queue(p)
     report.update(after=p['sync']['neural']['agreed'],seconds=round(time.monotonic()-start,2))
     p['sync']['optimisation']=report
     return bool(report['applied'])

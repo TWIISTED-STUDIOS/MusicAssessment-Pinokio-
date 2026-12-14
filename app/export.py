@@ -73,13 +73,14 @@ def bundle(folder,p,stems):
             sync=p['sync']
             dump('LipSync',sync)
             if sync.get('optimisation'):dump('Optimisation',sync['optimisation'])
+            if 'listeningQueue' in sync:dump('ListeningQueue',sync['listeningQueue'])
             if sync.get('neural'):
                 dump('NeuralTiming',dict(**sync['neural'],words=[
                     dict(cue=w['cue'],index=w['index'],text=w['text'],start=w['start'],end=w['end'],
                          window=w.get('window',[]),**w['neural']) for w in sync['words']]))
             if sync.get('repair'):dump('PrecisionRepair',sync['repair'])
-            table('WordChecks',['cue','text','start','end','review','refits','startDeltaMs','endDeltaMs','delivery','flags'],
-                  [{**r,'flags':' / '.join(r['flags'])} for r in sync['words']])
+            table('WordChecks',['cue','text','start','end','review','refits','startDeltaMs','endDeltaMs','delivery','flags','secondOpinion'],
+                  [{'secondOpinion':False,**r,'flags':' / '.join(r['flags'])} for r in sync['words']])
             table('PhoneChecks',['cue','word','phone','start','end','refits','deltaMs','activePct','voicedPct','support'],
                   [dict(**ph,cue=r['cue'],word=r['text']) for r in sync['words'] for ph in r['phones']])
             table('VoiceChecks',['cue','start','role','suggested'],sync['voiceSuggestions'])
