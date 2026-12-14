@@ -2,9 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soundmark 6.3 · Pinokio</title>
+<title>Soundmark 6.4 · Pinokio</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.3</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.4</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
 <main>
 <div id="alert" hidden role="alert"></div>
 <section id="home">
@@ -48,6 +48,11 @@
 <section id="syncPanel" hidden>
 <div id="syncStats"></div>
 <small id="syncCaption"></small>
+<section id="precisionPanel">
+<div class="between wrap"><strong>Precision timing repair</strong><button class="primary" id="precision">Apply strong matches</button></div>
+<p id="precisionInfo"></p><small id="precisionResult"></small>
+<details id="precisionReview"><summary>Review timing suggestions</summary><div id="precisionRows"></div>
+<div class="actions"><button id="selectedTiming">Apply selected</button><button id="stopTiming">Stop preview</button></div></details></section>
 <details id="syncReview"><summary>Listen and adjust timing</summary>
 <div class="syncGrid">
 <div><select id="syncFilter" aria-label="Filter word checks"><option value="priority">Priority checks</option><option value="edges">Early or late</option><option value="uncertain">Inconclusive checks</option><option value="partial">Fewer than two fits</option><option value="delivery">Held vowels and rapid lines</option><option value="all">All words</option></select>

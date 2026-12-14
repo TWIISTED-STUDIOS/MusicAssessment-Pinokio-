@@ -72,6 +72,7 @@ def bundle(folder,p,stems):
         if p.get('sync'):
             sync=p['sync']
             dump('LipSync',sync)
+            if sync.get('repair'):dump('PrecisionRepair',sync['repair'])
             table('WordChecks',['cue','text','start','end','review','refits','startDeltaMs','endDeltaMs','delivery','flags'],
                   [{**r,'flags':' / '.join(r['flags'])} for r in sync['words']])
             table('PhoneChecks',['cue','word','phone','start','end','refits','deltaMs','activePct','voicedPct','support'],
@@ -122,10 +123,6 @@ def bundle(folder,p,stems):
             report+=['','## Lip sync review','',f"{r['ready']} of {r['total']} words passed the automatic checks. {r['stable']} of {r['compared']} words with both refits had stable edges.",
                     'See WordChecks.csv and PhoneChecks.csv. Positive offsets indicate later estimates. These are comparisons between alignments, not verified errors.']
         report += [f"- {clock(s['start'])}  {s['label']} — {s['direction']}" for s in p['sections'] if s.get('direction')]
-        if p.get('sync'):
-            r=p['sync']
-            report+=['','## Lip sync review','',f"{r['ready']} of {r['total']} words passed the automatic checks. {r['stable']} of {r['compared']} words with both refits had stable edges.",
-                    'See WordChecks.csv and PhoneChecks.csv. Positive offsets indicate later estimates. These are comparisons between alignments, not verified errors.']
         report += [f"- {clock(m['time'])}  {m['kind']} — {m['note']}" for m in marks if m['kind']!='Downbeat']
         report+=['','Beat, chord, pitch, phoneme, voice and energy boundaries are estimates. Voice clusters can reflect register or processing. Confirm performers and sync by ear. Bright hits include cymbals and claps. Pitch MIDI follows the dominant pitch. MIDI uses absolute time at 120 BPM. Energy uses 100 ms mono RMS in dBFS.','',*p['errors']]
         z.writestr('Director.md','\n'.join(report))

@@ -52,3 +52,9 @@ main{width:92%;max-width:1520px;margin:30px auto}#home{max-width:1120px;margin:5
 #phoneInfo,#syncReason{font-size:14px;color:var(--dim);margin:8px 0}
 #voicesCheck button{display:block;margin:6px 0;text-align:left}
 @media(max-width:760px){#syncStats,.syncGrid{grid-template-columns:1fr}#syncList{max-height:135px}}
+
+#precisionPanel{border-block:1px solid #d8e0de;padding:14px 0;margin:14px 0}
+#precisionInfo{margin:6px 0;font-size:14px}
+#precisionRows{max-height:310px;overflow:auto}
+#precisionRows label{flex:1;min-width:220px}
+#precisionRows .actions{padding:8px 0;border-bottom:1px solid #d8e0de;flex-wrap:wrap}

@@ -137,11 +137,14 @@ def compute(p,fits,y,encode=None,previous=None):
         voices,layers=voice_review(p['cues'],y,encode) if 'vocals' in p['tracks'] else ([],[])
     else:
         voices,layers=previous['voiceSuggestions'],previous['backing']
-    return dict(envelope=np.clip(np.rint(levels),-90,6).astype(int).tolist(),words=rows,total=total,compared=len(comparable),stable=stable,ready=ready,
+    result=dict(envelope=np.clip(np.rint(levels),-90,6).astype(int).tolist(),words=rows,total=total,compared=len(comparable),stable=stable,ready=ready,
         lyricAgreement=round(100*sum(agrees)/len(agrees),1) if agrees else None,lyricLines=len(agrees),
         timing=round(100*stable/len(comparable),1) if comparable else None,
         readiness=round(100*ready/total,1) if total else None,voiceSuggestions=voices,backing=layers,
         source='vocals' if 'vocals' in p['tracks'] else 'mix',shiftCues=warnings)
+    from precision import proposals
+    result["proposals"]=proposals(p,result,fits,y)
+    return result
 
 def verify(folder,p,progress):
     start=time.monotonic()

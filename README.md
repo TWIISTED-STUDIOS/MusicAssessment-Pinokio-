@@ -14,6 +14,14 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Align English** to fill missing timings while keeping your lyrics, audio and stems. Use **Repair English** for transcript review on automatic projects.
 
+## Version 6.4 precision timing repair
+
+For a saved project with timed lyrics and isolated vocals, run **Check lip sync** once after updating. No transcription or new upload is needed. The scan leaves the project timings unchanged.
+
+**Apply strong matches** moves eligible boundaries by up to 150 ms when two local fits agree within 30 ms and the vocal spectrum changes more clearly at the proposed time. **Review timing suggestions** lets you audition saved and proposed clips and apply only ticked changes. Shared edges require agreement from both words. Cue limits, reviewed lines and hand-edited timing are protected. Some warnings have no safe proposal.
+
+Each pass retimes affected phonemes, checks for overlaps and updates the scores using the same fits. The scores measure consistency. Listen to confirm real sync. **Undo last pass** restores the previous snapshot until another edit replaces it. Export immediately after a pass for PrecisionRepair.json and the updated Visemes.json.
+
 ## Version 6.3 lip sync review
 
 Open a saved project with aligned English words, including projects with approved repeats. Select **Check lip sync**. This optional CPU check uses local stems or the mix. It keeps existing timings, voice assignments and the Undo snapshot. A new song still uses the fast import workflow until you request this extra check.

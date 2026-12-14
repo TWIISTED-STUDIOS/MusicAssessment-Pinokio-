@@ -269,9 +269,15 @@ function review(q){
  }
 }
 $('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
-for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','fine'])$(action).onclick=async()=>{
+for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','fine','precision','selectedTiming'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
+ if(action==='precision'||action==='selectedTiming'){
+   if(dirty)return note('Save timeline edits first.')
+   const picks=action==='precision'?'auto':Array.from(document.querySelectorAll('#precisionRows input:checked'),el=>el.value)
+   if(!picks.length)return note('Select a suggested change first.')
+   stopPreview();form.append('choices',JSON.stringify(picks))
+ }
  if(action==='sync'||action==='fine'){
    if(dirty)return note('Save your timeline edits first.')
    stopPreview()
@@ -308,7 +314,7 @@ for(const action of ['repair','reference','undo','choices','guide','recheck','sp
  }
  if(action==='undo'&&!confirm('Restore the previous pass, including its edits?'))return
  await save()
- form.append('revision',project.revision);form.append('action',action)
+ form.append('revision',project.revision);form.append('action',action==='selectedTiming'?'precision':action)
  $('stage').textContent='Checking project…'
  await api('/'+id+'/repair',form);await monitor()
 }
@@ -527,6 +533,7 @@ function renderSync(){
  $('syncPanel').hidden=!r
  $('syncHint').hidden=!!r
  if(!r)return
+ renderPrecision(r)
  audition.preload='none'
  audition.src='/api/'+id+'/audio/'+r.source
  const pct=v=>v==null?'—':v+'%'
@@ -649,3 +656,34 @@ async function boot(){
  else if(s.projects.length)await openProject(s.projects[0].id)
 }
 boot()
+
+$('stopTiming').onclick=stopPreview
+function renderPrecision(r){
+ const plan=r.proposals||[],strong=plan.filter(x=>x.auto).length
+ $('precision').hidden=!strong
+ $('precision').textContent='Apply strong matches ('+strong+')'
+ $('precisionReview').hidden=!plan.length
+ $('precisionInfo').textContent=r.source!=='vocals'?'Requires an isolated vocal track.':
+   project.transcript==='Reviewed'?'Reviewed timings are protected.':
+   !r.proposals?'Run Check lip sync to find repair options.':
+   !plan.length?'No further moves passed the timing safeguards.':
+   strong+' strong · '+(plan.length-strong)+' for listening. Strong matches have two close fits and a clearer sound change. Applying a pass replaces the previous Undo snapshot.'
+ const last=r.repair
+ $('precisionResult').textContent=last?last.changes.length+(last.changes.length===1?' boundary':' boundaries')+' updated · Stability '+last.before.timing+'% → '+last.after.timing+'% · Readiness '+last.before.readiness+'% → '+last.after.readiness+'% · Same fits used for comparison.':''
+ const rows=$('precisionRows');rows.replaceChildren()
+ for(const x of plan){
+   const w=project.cues[x.cue-1].words[x.index]
+   const row=document.createElement('div'),label=document.createElement('label'),box=document.createElement('input')
+   row.className='actions';box.type='checkbox';box.value=x.id
+   label.append(box,' '+x.old.toFixed(3)+'s · '+x.text+' '+x.edge+' '+(x.delta>0?'+':'')+x.delta+' ms'+(x.edges.length>1?' · linked':'')+(x.auto?' · strong':' · review'))
+   row.append(label)
+   for(const t of ['Saved','Proposed']){
+     const b=document.createElement('button')
+     b.textContent='▶ '+t
+     const bounds=t==='Saved'?w:{...w,[x.edge]:x.new}
+     b.onclick=()=>preview(bounds.start,bounds.end)
+     row.append(b)
+   }
+   rows.append(row)
+ }
+}

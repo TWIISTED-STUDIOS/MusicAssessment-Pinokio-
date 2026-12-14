@@ -217,7 +217,11 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             p['revision']+=1
             write_json(d/'project.json',p)
             return
-        if action=='fine':
+        if action=='precision':
+            from precision import repair_precision
+            progress('Checking vocal boundaries and rebuilding phonemes')
+            repair_precision(d,p,json.loads(choices))
+        elif action=='fine':
             progress('Checking the new boundary against saved fits')
             fine_edit(d,p,json.loads(choices))
         elif action=='undo':
@@ -287,7 +291,7 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
                 align_words(d,p,progress)
             else:enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         else:raise ValueError('Select the reviewed report ZIP first.')
-        revise(d,p,restore=action in ('undo','fine'))
+        revise(d,p,restore=action in ('undo','fine','precision'))
     measure=('cuda' if gpu and read(d)['device']=='cuda' else 'cpu','Direct TXT recheck') if action=='recheck' else None
     return begin(d,task,measure)
 
