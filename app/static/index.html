@@ -2,9 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soundmark 3 · Pinokio</title>
+<title>Soundmark 4 · Pinokio</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V3</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V4</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
 <main>
 <div id="alert" hidden role="alert"></div>
 <section id="home">
@@ -18,7 +18,9 @@
 <label>Voice groups<select name="voices"><option value="2">2 performers</option><option value="1">1 performer</option><option value="3">3 performers</option><option value="4">4 performers</option><option value="0">Leave unassigned</option></select></label>
 <label>Beats per bar<select name="meter"><option value="4">4 · regular</option><option value="3">3 · regular</option><option value="0">Use raw predictions</option></select></label></div>
 <label>Timed lyrics · optional<input id="subtitle" type="file" name="subtitle" accept=".srt,.vtt"></label>
-<label class="check"><input type="checkbox" checked name="english" value="true"> English verification, gap repair &amp; phonemes</label>
+<label class="check"><input type="checkbox" checked id="english" name="english" value="true"> English verification, gap repair &amp; phonemes</label>
+<label class="check"><input type="checkbox" id="deep" name="deep" value="true" checked> Cross-check lyrics on mix and vocals</label>
+<small id="deepHint">Two extra local passes. Strong matches can update lyrics. Review or undo changes in the project.</small>
 <label class="check"><input type="checkbox" name="cpu" value="true"> Force CPU processing</label>
 <button id="analyse" class="primary wide">Analyse track &nbsp; →</button>
 <small id="hint">Your audio stays local. Large v3 downloads on first use.</small>
@@ -30,14 +32,22 @@
 <div id="stats"></div><div id="notice" hidden></div>
 <div class="panel review">
 <div class="between wrap"><strong id="summary"></strong><div class="actions"><button id="undo" hidden>Undo last pass</button><button id="repair">Repair English</button></div></div>
+<details id="decisions" hidden><summary id="decisionCount"></summary>
+<p>Listen to each line. Tick an alternative to use it, or tick an applied change to restore the original. Your selections will be realigned together.</p>
+<div id="proposals"></div>
+<div class="actions"><button id="hooks">Select hook suggestions</button><button id="choices" class="primary">Apply selected &amp; align</button></div></details>
 <details id="checks"><summary id="reviewCount"></summary><div id="flags"></div></details>
 <details id="repeatChecks" hidden><summary>Compare repeated lines</summary>
 <p>Listen to both versions. A repeated word can still be a transcription error. Edit the vocal cue below if needed.</p><div id="repeats"></div></details>
 <details id="silentChecks" hidden><summary>Excluded during silence</summary><div id="excluded"></div></details>
 <details id="compare" hidden><summary>Compare alternate lyrics</summary><div id="variants"></div></details>
-<details><summary>Import reviewed ZIP or timed lyrics</summary>
-<p>A matching reviewed ZIP replaces lyrics, labels, timing, chords and sections. VTT or SRT replaces the vocal timeline and runs English alignment. Keep your audio and beat grid. Undo restores the previous pass.</p>
-<div class="actions"><input id="report" type="file" accept=".zip,.srt,.vtt"><button id="reference">Apply reference</button></div></details>
+<details><summary>Paste lyrics without timestamps</summary>
+<p>Paste the full English song in performance order, one line at a time. Include every repeat. This replaces the vocal timeline and keeps the stems. Undo restores the previous pass.</p>
+<textarea id="sheet" rows="7" maxlength="100000" aria-label="Plain lyrics" placeholder="One line per phrase"></textarea>
+<button id="guide">Match lyrics to audio</button></details>
+<details><summary>Import reviewed ZIP or lyrics</summary>
+<p>A matching reviewed ZIP replaces lyrics, labels, timing, chords and sections. TXT, VTT or SRT replaces the vocal timeline and runs English alignment. Keep your audio and beat grid. Undo restores the previous pass.</p>
+<div class="actions"><input id="report" type="file" accept=".zip,.srt,.vtt,.txt"><button id="reference">Apply reference</button></div></details>
 <small id="limits"></small></div>
 <div class="panel timeline">
 <div class="transport"><button id="play" aria-label="Play or pause">▶︎</button><b id="clock"></b><span id="total"></span><select id="source" aria-label="Solo track"></select><button id="loop">Loop cue</button><span class="spacer"></span><label>Zoom <input type="range" id="zoom" min="1" max="20" value="1" step=".5"></label></div>

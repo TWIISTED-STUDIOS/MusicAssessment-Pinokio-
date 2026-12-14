@@ -8,6 +8,7 @@ from export import bundle,markers
 import torch,uvicorn
 from repair import audit, enhance, align as align_words
 from reference import apply_report
+from consensus import apply_choices,guide
 
 torch.set_num_threads(min(10,os.cpu_count() or 2))
 projects=DATA/'projects'
@@ -55,7 +56,7 @@ def status():
     return dict(gpu=gpu,projects=sorted(items,key=lambda p:-p['modified']),job=state.copy())
 
 @api.post('/api/import')
-def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False)):
+def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False),deep:bool=Form(False)):
     if model not in ['base.en','small.en','turbo','large-v3','off'] or meter not in [0,3,4] or not 0<=voices<=6:raise HTTPException(400,'Invalid analysis choices')
     if file.size and file.size>1024**3:raise HTTPException(413,'Audio exceeds 1 GB')
     if lock.locked():raise HTTPException(409,'Wait for your current task')
@@ -70,7 +71,7 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     with (d/'source').open('wb') as f:shutil.copyfileobj(file.file,f)
     def task(progress):
         result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress)
-        result.update(version=3,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
+        result.update(version=4,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
         if english and (model!='off' or result['cues']):
             result['fresh']=True
             enhance(d,result,result['device'],progress)
@@ -113,7 +114,7 @@ def save(pid:str,changes:dict):
             p[name]=sorted(out,key=lambda r:r['start'])
         if len(old)!=len(p['cues']):p['manualEdits']=True
         audit(p);p['revision']+=1;write_json(d/'project.json',p)
-        return dict(revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'])
+        return dict(revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'],lyricReview=p.get('lyricReview',[]),manualEdits=p.get('manualEdits',False))
     finally:lock.release()
 
 def revise(d,p):
@@ -132,7 +133,7 @@ def align(pid:str):
     return begin(d,task)
 
 @api.post('/api/{pid}/repair')
-def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),action:str=Form('repair')):
+def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),action:str=Form('repair'),choices:str=Form('[]'),lyrics:str=Form('')):
     import io
     d=folder(pid)
     data=None
@@ -145,24 +146,40 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
         if revision!=p['revision']:raise ValueError('Reload the latest project before repairing.')
         if action=='undo':
             p=json.loads((d/'before.json').read_text('utf8'))
+        elif action=='choices':
+            chosen=set(json.loads(choices))
+            available={r['index'] for r in p.get('lyricReview',[])}
+            if not chosen or not chosen<=available or p['transcript']=='Reviewed':
+                raise ValueError('Reload the project and select available changes.')
+            apply_choices(p,chosen)
+            align_words(d,p,progress)
+        elif action=='guide' or (action=='reference' and data and filename.lower().endswith('.txt')):
+            if data:lyrics_text=data.decode('utf-8-sig')
+            else:lyrics_text=lyrics
+            if len(lyrics_text)>100000:raise ValueError('Choose a shorter lyric sheet.')
+            progress('Matching lyric lines to word times')
+            guide(p,lyrics_text)
+            enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data and filename.lower().endswith(('.vtt','.srt')):
             if len(data)>2000000:raise ValueError('Timed lyrics must be under 2 MB')
             cues=captions(data.decode('utf-8-sig'))
             if max(c['end'] for c in cues)>p['duration']:raise ValueError('Captions extend beyond the end of this audio')
             for c in cues:c['role']='Unassigned'
             count=p.get('voiceCount',len({c['role'] for c in p['cues'] if c['role'].startswith('Voice ')}))
-            p.update(cues=cues,alternatives=[],transcript='Imported',manualEdits=False,voiceCount=count)
+            p.update(cues=cues,lyricReview=[],suppressed=[],alternatives=[],transcript='Imported',manualEdits=False,voiceCount=count)
             enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data:
             progress('Checking reviewed report against track')
             apply_report(p,io.BytesIO(data))
+            p.update(lyricReview=[],suppressed=[])
         elif action=='repair':
+            p['deep']=True
             if p['transcript']=='Reviewed':raise ValueError('Reviewed timing is protected. Undo the import to repair auto lyrics.')
             if p['transcript']=='off' and not p['cues']:
                 rows=transcribe(d,'small.en','cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
                 for row in rows:row['role']='Unassigned'
                 p.update(cues=rows,transcript='small.en')
-            if not p.get('manualEdits'):
+            if not p.get('manualEdits') and p.get('version',0)<3:
                 progress('Updating harmony and sections from saved audio')
                 parts=['bass','other'] if 'bass' in p['tracks'] else ['mix']
                 harm=sum(sf.read(d/(k+'.wav'),dtype='float32')[0].mean(1) for k in parts)

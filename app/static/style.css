@@ -11,3 +11,8 @@ main{width:92%;max-width:1520px;margin:30px auto}#home{max-width:1120px;margin:5
 @media(max-width:850px){#home{display:block;margin-top:15px}.intro{margin-bottom:26px}.intro h1{font-size:42px}#art,.legend,.sub{display:none}#upload{padding:18px}#library{max-width:140px}#stats{gap:15px}.actions{gap:5px}header{gap:8px}}
 #readout{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .review{padding:16px 22px;margin:14px 0}.review details{margin:8px 0}.review summary{cursor:pointer;color:var(--green);font-weight:600}.review small{color:var(--dim)}#flags{max-height:190px;overflow:auto;display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}#flags button{font-size:13px}.review .actions{flex-wrap:wrap}#report{width:auto;max-width:100%}
+#sheet{font:inherit;color:var(--ink);width:100%;border:1px solid var(--line);border-radius:8px;resize:vertical;padding:12px;margin-bottom:10px}
+#proposals{max-height:350px;overflow:auto;margin-bottom:12px}
+#proposals>div{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
+#proposals strong{color:var(--green)}#proposals label{cursor:pointer}#proposals input{accent-color:var(--green)}
+@media(max-width:680px){#proposals>div{grid-template-columns:auto 1fr}#proposals label{grid-column:2}}

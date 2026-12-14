@@ -12,7 +12,7 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 ## Update an existing project
 
-Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Repair English**. This reuses saved audio and stems. Version 3 reuses the models installed by version 2. You can run repair offline after installation.
+Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Repair English**. This reuses saved audio and stems. Version 4 reuses the models from version 3. You can run repair offline after installation.
 
 - Full projects use vocal levels to flag uncovered passages and inspect words that span long quiet breaks. Automatic transcripts get a second pass on gaps of at least two seconds using Small English and Base English on both the mix and vocals. Wav2Vec2 compares the spellings against an independent English decode. Agreement is a text similarity heuristic. Alternates and recovered lines need listening checks.
 - Check the review list and click a time to listen. The detector can miss quiet vocals and flag reverb, held notes or bleed. The app leaves short gaps for review. English alignment retries at different speeds and keeps individual successful words. A missing phone list means alignment was unavailable. Visemes are approximate mouth shape labels derived from phonemes.
@@ -20,7 +20,19 @@ Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, ope
 - **Undo last pass** swaps the current project with the previous snapshot. Export valuable edits first. Each new repair, alignment or import replaces that snapshot. Edits saved in this version protect manual lyrics from automatic gap filling. Older projects have no per-edit history, so check the result before doing another pass.
 - New exports include Review.csv, Quality.json, Sections.json, Visemes.json and Alternatives.json. Re-export after making changes.
 
-## Version 3 timing and review
+## Version 4 lyric review
+
+For an existing automatic project, choose **Repair English**. For a new song, use **Full**, English verification and **Cross-check lyrics on mix and vocals**. The extra passes can take several minutes. The app stores their word lists in the local project folder and reuses them. On a previously checked project, another repair can retry missing phones without running the same lyric votes again.
+
+**Lyric review** shows the current line in bold, its alternative below and the evidence used. Listen with the time button. Tick any suggestions you want to use or applied changes you want to restore, then click **Apply selected & align**. **Select hook suggestions** ticks every pending repeated-hook reading. Check those selections before applying. User choices count as manual edits and protect the project from automatic rewriting. **Undo last pass** restores one previous snapshot.
+
+Whisper Base English reads the mix and Small English reads the vocal stem. The app compares their timing with the primary transcript and recurring passages. A single-word change requires multiple supporting sources, a nearby model reading and a strong Wav2Vec2 acoustic score to apply automatically. These models can share mistakes. A disagreement between the audio score and repeated lines stays a suggestion. Short doubled phrases can also produce dictionary suggestions. They always require selection. The app retries missing phonemes on isolated word audio, keeping previously successful neighbouring words.
+
+**Paste lyrics without timestamps** or import a UTF-8 TXT file on a project with a transcript. Include the full song with every repetition in order. Use one line per phrase. The app matches existing words, estimates boundaries and realigns the supplied text. It rejects a poor overall match. Check lines with few word matches, overlapping voices and instrumental breaks. Use timed captions if the lyric sheet differs substantially. Paste or TXT replaces the existing vocal timeline. Export your work before a new pass if you need more than one backup.
+
+Analysis exports include LyricReview.csv and LyricReview.json. The original and alternate lines, time ranges, evidence and selection state stay together. The acoustic score difference is a relative comparison within a cue and is not a probability.
+
+## Timing and review
 
 Use **Repair English** on a full automatic project for the entire pass. **Align English** retries phoneme alignment within the current cue boundaries. Reviewed reports stay protected. Wav2Vec2 locates English words against the audio, then PocketSphinx tries whole lines, smaller groups and individual words. Silence filtering requires both very low separated vocal energy and an empty independent decode. Check **Excluded during silence** to audition removed cues.
 

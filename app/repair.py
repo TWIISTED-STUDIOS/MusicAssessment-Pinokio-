@@ -2,6 +2,7 @@
 import itertools, sys, gc, subprocess, json, re
 from difflib import SequenceMatcher
 from timing import clean, locate
+from consensus import reconcile
 from arrangement import suggestions, arrange
 import numpy as np
 from pipeline import ROOT, MODELS, weight, write_json, sig, sf, voices, speaker_encoder
@@ -45,6 +46,10 @@ def audit(p):
         for w in ws:
             if w['end']-w['start']>2:flag(w['start'],w['end'],'Check long word')
     p['aligned']=aligned
+    if 'lyricReview' in p:
+        p['lyricReview']=[r for r in p['lyricReview'] if r['index']<len(p['cues'])
+                        and p['cues'][r['index']]['start']==r['start']
+                        and p['cues'][r['index']]['text']==(r['text'] if r.get('applied') else r['original'])]
     p['comparisons']=suggestions(p['cues']) if p.get('transcript')!='Reviewed' else []
     p['quality']=dict(words=words,covered=covered,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
                       vocalCheck='vocals' in p['tracks'])
@@ -186,7 +191,8 @@ def enhance(folder,p,device,progress):
     y=sf.read(folder/('vocals.wav' if stem else 'mix.wav'),dtype='float32')[0].mean(1)
     small=sig.resample_poly(y,1,3)
     auto=p['transcript'] not in ('Imported','Reviewed','off')
-    if auto and not p.get('manualEdits'):trim(p)
+    stable=not p.get('fresh') and p.get('version',0)>=3 and bool(p.get('quality')) and any('acousticText' in c for c in p['cues'])
+    if auto and not stable and not p.get('manualEdits'):trim(p)
     def run(fn):
         for where in ([device,'cpu'] if device=='cuda' else ['cpu']):
             try:return fn(where)
@@ -196,12 +202,12 @@ def enhance(folder,p,device,progress):
             gc.collect()
             if torch.cuda.is_available():torch.cuda.empty_cache()
     decode=run(lambda where:evidence(small,where,progress))
-    if auto and stem and not p.get('manualEdits'):
+    if auto and stem and not stable and not p.get('manualEdits'):
         run(lambda where:recover(folder,p,small,where,decode,progress))
         trim(p)
         clean(p,decode)
     cues=p['cues']
-    if decode:
+    if decode and not stable:
         progress('Locating words using independent English alignment')
         try:locate(p,decode.scores,decode.labels,auto and stem and not p.get('manualEdits'))
         except Exception as exc:p['errors'].append('CTC alignment · '+str(exc)[:180])
@@ -233,7 +239,13 @@ def enhance(folder,p,device,progress):
     if p.get('fresh') or p.get('refreshStructure'):arrange(p)
     p.pop('fresh',None)
     p.pop('refreshStructure',None)
-    p['version']=3
+    if auto and stem and decode and p.get('deep',True):
+        run(lambda where:reconcile(folder,p,where,decode,progress))
+        for c in cues:
+            if 'acousticText' not in c:
+                alt=decode(c['start'],c['end'])
+                c.update(acousticText=alt,agreement=agreement(c['text'],alt))
+    p['version']=4
     if cues:
         try:align(folder,p,progress)
         except Exception as exc:p['errors'].append('Alignment failed · '+str(exc)[:240])

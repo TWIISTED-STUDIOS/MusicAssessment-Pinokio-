@@ -62,6 +62,7 @@ async function monitor(){
 }
 async function openProject(pid){
  let p=await api('/'+pid)
+ if(pid!==id)$('sheet').value=''
  project=p;id=pid;player.pause();selected=-1;lastRow=-1;loop=false;clean()
  $('loop').classList.remove('active');$('library').value=pid;$('back').hidden=false
  $('source').replaceChildren(...Object.keys(p.tracks).map(k=>new Option(k==='mix'?'Full mix':'Solo · '+k,k)))
@@ -82,6 +83,11 @@ $('new').onclick=()=>{if(busy||!canLeave())return;player.pause();$('alert').hidd
 $('back').onclick=()=>{show('studio');draw()}
 $('file').onchange=()=>$('chosen').textContent=$('file').files[0]?.name||'Drop audio or browse'
 $('subtitle').onchange=()=>{$('model').disabled=!!$('subtitle').files.length;$('hint').textContent=$('model').disabled?'Timed lyrics replace automatic transcription.':'Your audio stays local. Large v3 downloads on first use.'}
+function syncChecks(){
+ $('deep').disabled=!$('english').checked||$('mode').value!=='full'||$('model').value==='off'||!!$('subtitle').files.length
+ $('deepHint').hidden=$('deep').disabled||!$('deep').checked
+}
+for(const key of ['english','mode','model','subtitle','deep'])$(key).addEventListener('change',syncChecks)
 $('upload').onsubmit=async e=>{
  e.preventDefault();if(busy)return
  $('alert').hidden=true;$('stage').textContent='Importing…';show('progress')
@@ -90,7 +96,7 @@ $('upload').onsubmit=async e=>{
 async function save(){
  if(!dirty)return
  const r=await api('/'+id+'/save',{revision:project.revision,cues:project.cues,sections:project.sections})
- project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
+ project.lyricReview=r.lyricReview;project.manualEdits=r.manualEdits;project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
  if(tab===2)choose(tab)
 }
 function review(q){
@@ -104,6 +110,24 @@ function review(q){
    button.textContent='▶ '+fmt(time)
    button.onclick=()=>{loop=false;$('loop').classList.remove('active');seek(time);player.play()}
    return button
+ }
+ const options=project.lyricReview||[]
+ const applied=options.filter(r=>r.applied).length
+ $('decisions').hidden=!options.length
+ $('decisionCount').textContent='Lyric review · '+applied+' changes applied · '+(options.length-applied)+' alternatives'
+ $('proposals').replaceChildren()
+ $('hooks').hidden=!options.some(r=>r.hook&&!r.applied)
+ for(const item of options){
+   const row=document.createElement('div'),label=document.createElement('label')
+   const input=document.createElement('input'),detail=document.createElement('small')
+   input.type='checkbox';input.value=item.index;input.dataset.hook=String(!!item.hook&&!item.applied)
+   label.append(input,item.applied?' Restore original':' Use alternative')
+   const text=document.createElement('div'),current=document.createElement('strong')
+   current.textContent=item.applied?item.text:item.original
+   detail.textContent=item.sources.join(' + ')+' · '+(item.applied?'Applied':'Suggested')+(item.gain<=0?' · Audio check disagrees':'')
+   text.append(current,document.createElement('br'),item.applied?item.original:item.text,document.createElement('br'),detail)
+   row.append(listen(item.start),text,label)
+   $('proposals').append(row)
  }
  $('repeatChecks').hidden=!project.comparisons?.length
  $('repeats').replaceChildren()
@@ -141,11 +165,22 @@ function review(q){
    $('flags').append(btn)
  }
 }
-for(const action of ['repair','reference','undo'])$(action).onclick=async()=>{
+$('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
+for(const action of ['repair','reference','undo','choices','guide'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
+ if(action==='choices'){
+   if(dirty)return note('Save edits before selecting alternatives.')
+   const checked=Array.from(document.querySelectorAll('#proposals input:checked'),e=>Number(e.value))
+   if(!checked.length)return note('Select at least one line to change.')
+   form.append('choices',JSON.stringify(checked))
+ }
+ if(action==='guide'){
+   if(!$('sheet').value.trim())return note('Paste the lyrics first.')
+   form.append('lyrics',$('sheet').value)
+ }
  if(action==='reference'){
-    if(!$('report').files.length)return note('Choose a reviewed ZIP, VTT or SRT first.')
+    if(!$('report').files.length)return note('Choose a reviewed ZIP, TXT, VTT or SRT first.')
     form.append('report',$('report').files[0])
  }
  if(action==='undo'&&!confirm('Restore the previous pass, including its edits?'))return

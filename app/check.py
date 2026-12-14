@@ -35,5 +35,5 @@ if '--install' in sys.argv:
                 if attempt==2:raise
                 print('Download interrupted. Retrying.',str(e),flush=True)
                 time.sleep(4)
-    (ROOT/'.installed').write_text('3.0')
+    (ROOT/'.installed').write_text('4.0')
 print('Soundmark checks complete')

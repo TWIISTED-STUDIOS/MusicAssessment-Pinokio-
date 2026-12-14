@@ -67,6 +67,10 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
+        dump('LyricReview',p.get('lyricReview',[]))
+        table('LyricReview',['start','end','original','text','status','evidence'],[
+            {**r,'status':'Applied' if r.get('applied') else 'Alternative',
+             'evidence':' + '.join(r['sources'])} for r in p.get('lyricReview',[])])
         dump('RepeatedLines',p.get('comparisons',[]))
         dump('ExcludedCues',p.get('suppressed',[]))
         dump('Alternatives',p.get('alternatives',[]))
