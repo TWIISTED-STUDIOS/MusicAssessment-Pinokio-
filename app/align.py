@@ -107,9 +107,13 @@ if '--verify' in sys.argv:
                     x=max(0,(a if not lo else ws[lo]['start'])-pad)
                     yend=min(len(y)/16000,(b if hi==len(words) else ws[hi-1]['end'])+pad)
                     result=attempt(words[lo:hi],x,yend,decoder=decoder,rates=[rate])
-                    if result:return result
-                    if hi-lo<=1:
-                        return attempt(words[lo:hi],x,yend,True,wide,rates=[180 if rate==115 else 220]) or [None]
+                    if not result and hi-lo<=1:
+                        result=attempt(words[lo:hi],x,yend,True,wide,rates=[180 if rate==115 else 220])
+                    if result:
+                        if abs(result[0]['start']-x)<.002:result[0]['clipStart']=True
+                        if abs(result[-1]['end']-yend)<.002:result[-1]['clipEnd']=True
+                        return result
+                    if hi-lo<=1:return [None]
                     mid=(lo+hi)//2
                     return fit(lo,mid)+fit(mid,hi)
                 if len(c['words'])==len(words):passes.append(fit(0,len(words)))

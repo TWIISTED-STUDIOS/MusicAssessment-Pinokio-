@@ -72,6 +72,10 @@ def bundle(folder,p,stems):
         if p.get('sync'):
             sync=p['sync']
             dump('LipSync',sync)
+            if sync.get('neural'):
+                dump('NeuralTiming',dict(**sync['neural'],words=[
+                    dict(cue=w['cue'],index=w['index'],text=w['text'],start=w['start'],end=w['end'],
+                         window=w.get('window',[]),**w['neural']) for w in sync['words']]))
             if sync.get('repair'):dump('PrecisionRepair',sync['repair'])
             table('WordChecks',['cue','text','start','end','review','refits','startDeltaMs','endDeltaMs','delivery','flags'],
                   [{**r,'flags':' / '.join(r['flags'])} for r in sync['words']])

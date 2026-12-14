@@ -107,7 +107,7 @@ def voice_review(cues,y,encode):
                 suggestions.append(dict(cue=i+1,start=cues[i]['start'],role=current,suggested=best))
     return suggestions,[dict(cue=i+1,start=cues[i]['start'],text=cues[i]['text']) for i in layers]
 
-def compute(p,fits,y,encode=None,previous=None):
+def compute(p,fits,y,encode=None,previous=None,evidence=None):
     levels=20*np.log10(np.sqrt((y[:len(y)//160*160].reshape(-1,160)**2).mean(1))+1e-8)
     floor=max(-57.,float(np.percentile(levels,90))-30)
     voiced=np.zeros(len(levels),bool)
@@ -129,6 +129,12 @@ def compute(p,fits,y,encode=None,previous=None):
             if c.get('shiftWarning') and j==0:
                 item['flags'].append('Check nearby audio')
                 item['review']=True
+            window=[key for key in ('start','end') if any(v and v.get('clip'+key.title()) for v in alt)]
+            if window:
+                item['window']=window
+                # Preserve the historic diagnostics while de-prioritising clipped edges.
+                if all(any(f.startswith(k.title()+' ') for k in window) or f=='Weak phone support'
+                       for f in item['flags']):item['review']=False
             rows.append(dict(cue=i+1,index=j,**item))
     comparable=[r for r in rows if r['refits']==2]
     stable=sum(not any(t.startswith(('Start','End')) for t in r['flags']) for r in comparable)
@@ -142,11 +148,16 @@ def compute(p,fits,y,encode=None,previous=None):
         timing=round(100*stable/len(comparable),1) if comparable else None,
         readiness=round(100*ready/total,1) if total else None,voiceSuggestions=voices,backing=layers,
         source='vocals' if 'vocals' in p['tracks'] else 'mix',shiftCues=warnings)
+    if previous and previous.get('neural'):
+        evidence=dict(device=previous['neural']['device'],rows=[w['neural'] for w in previous['words']])
+    if evidence:
+        from crosscheck import attach
+        attach(result,evidence)
     from precision import proposals
     result["proposals"]=proposals(p,result,fits,y)
     return result
 
-def verify(folder,p,progress):
+def verify(folder,p,progress,deep=False):
     start=time.monotonic()
     if not any(c.get('words') for c in p['cues']):raise ValueError('Align the lyrics before checking lip sync.')
     validate_export(p)
@@ -160,7 +171,12 @@ def verify(folder,p,progress):
     if stem and len({c['role'] for c in p['cues'] if c['role'].startswith('Voice ')})>1:
         try:encode=speaker_encoder(progress)
         except Exception:warning='Speaker model unavailable. Voice comparison skipped.'
-    p['sync']=compute(p,fits,y,encode)
+    evidence=None
+    if deep:
+        if not stem:raise ValueError('Neural comparison needs the Full four-stem analysis.')
+        from neural import scan
+        evidence=scan(folder,p,y,fits,progress)
+    p['sync']=compute(p,fits,y,encode,evidence=evidence)
     cache=folder/'sync-fits.json'
     write_json(cache,fits)
     p['sync'].update(seconds=round(time.monotonic()-start,2),warning=warning,

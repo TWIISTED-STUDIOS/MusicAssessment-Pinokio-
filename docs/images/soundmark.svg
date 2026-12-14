@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 132" width="620" height="132" role="img" aria-label="Soundmark">
+  <rect width="620" height="132" rx="28" fill="#142b2b"/>
+  <path d="M43 59v14m14-27v40m14-56v72m14-62v52m14-37v22" stroke="#ff8251" stroke-width="8" stroke-linecap="round"/>
+  <text x="124" y="91" font-family="DejaVu Sans,Arial,sans-serif" font-size="69" letter-spacing="-3" font-weight="700" fill="#fffdf5">Soundmark</text>
+</svg>

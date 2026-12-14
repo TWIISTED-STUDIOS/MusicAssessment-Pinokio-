@@ -15,7 +15,7 @@ def stretch(w,a,b,alts):
             inferred=a+(t-lo)*(b-a)/(hi-lo)
             if lo<t<hi:
                 times=[v['phones'][n][edge] for v in alts]
-                if max(times)-min(times)<=.05 and abs(median(times)-t)<=.12:
+                if times and max(times)-min(times)<=.05 and abs(median(times)-t)<=.12:
                     inferred=median(times)
             ph[edge]=round(inferred,3)
         if ph['end']-ph['start']<.0099:return False
@@ -28,7 +28,7 @@ def move(c,item,local):
         w=ws[j]
         if w[edge]!=item['old']:return False
         bounds={k:item['new'] if k==edge else w[k] for k in ('start','end')}
-        if not stretch(w,bounds['start'],bounds['end'],[f[j] for f in local]):return False
+        if not stretch(w,bounds['start'],bounds['end'],[] if item.get("source")=="neural" else [f[j] for f in local]):return False
     return not inspect_cue(c)['problems']
 
 def proposals(p,r,fits,y):
@@ -41,13 +41,28 @@ def proposals(p,r,fits,y):
         if np.max(np.std(clip,axis=1))<.003:return 0.
         a,b=np.abs(np.fft.rfft(clip*np.hanning(480),axis=1))
         return float(np.linalg.norm(a-b)/(np.linalg.norm(a)+np.linalg.norm(b)+1e-9))
+    from crosscheck import corroborates
+    by_word={(w['cue'],w['index']):w for w in r['words']}
     out=[];seen=set()
     for row in r['words']:
-        if not row['review']:continue
+        if not row['review'] and not r.get('neural'):continue
         i,j=row['cue']-1,row['index']
         c=p['cues'][i];ws=c['words']
         if any(c.get(k) for k in ('reviewed','edited','timingEdited','shiftWarning')):continue
         if inspect_cue(c)['missing'] or inspect_cue(c)['extra']:continue
+        if r.get('neural'):
+            from crosscheck import suggestions
+            neighbours=[]
+            for edge,step,other in [('start',-1,'end'),('end',1,'start')]:
+                pair=[(row,edge)]
+                if 0<=j+step<len(ws) and ws[j+step][other]==ws[j][edge]:
+                    pair.append((by_word[i+1,j+step],other))
+                neighbours.append((edge,pair))
+            for item in suggestions(row,neighbours):
+                lo,hi=sorted([item['old'],item['new']])
+                if any(a!=i and x['start']<hi and x['end']>lo for a,x in enumerate(p['cues'])):continue
+                if move(deepcopy(c),item,[]):out.append(item)
+        if not row['review']:continue
         if len(fits[i])!=2 or any(len(f)!=len(ws) for f in fits[i]):continue
         for edge,step,other in [('start',-1,'end'),('end',1,'start')]:
             if not any(edge.title()+' '+s in row['flags'] for s in ('early','late')):continue
@@ -59,6 +74,7 @@ def proposals(p,r,fits,y):
             def matches(v,w):
                 return v and tokens(v['text'])==tokens(w['text']) and [q['phone'] for q in v.get('phones',[])]==[q['phone'] for q in w['phones']]
             if not all(matches(f[k],ws[k]) for k,key in edges for f in fits[i]):continue
+            if any(f[k].get('clip'+key.title()) for k,key in edges for f in fits[i]):continue
             estimates=[f[k][key] for k,key in edges for f in fits[i]]
             new=round(median(estimates),3)
             spread=round(1000*(max(estimates)-min(estimates)))
@@ -73,10 +89,13 @@ def proposals(p,r,fits,y):
             before,after=contrast(old),contrast(new)
             item.update(before=round(before,3),after=round(after,3),
                         auto=spread<=30 and abs(delta)<=150 and after>=.35 and after-before>=.10)
+            if r.get('neural'):
+                item['confirmed']=all(corroborates(by_word[i+1,k]['neural'],key,old,new) for k,key in edges)
+                item['auto']=item['auto'] and item['confirmed']
             out.append(item)
     # Do not stretch a word twice in the same pass.
     used=set();plan=[]
-    for item in sorted(out,key=lambda x:(not x['auto'],x['spread'])):
+    for item in sorted(out,key=lambda x:(not x['auto'],not x.get('confirmed'),x['spread'])):
         keys={(item['cue'],k) for k,_ in item['edges']}
         if used.isdisjoint(keys) and not any(min(item['old'],item['new'])<max(q['old'],q['new']) and min(q['old'],q['new'])<max(item['old'],item['new']) for q in plan):
             plan.append(item);used.update(keys)
@@ -103,9 +122,14 @@ def repair_precision(folder,p,choices):
         c['precisionEdited']=True
     validate_export(trial)
     fresh=compute(trial,fits,y,previous=r)
+    if choices=='auto' and r.get('neural') and fresh['neural']['agreed']<r['neural']['agreed']:
+        raise ValueError('Neural agreement fell. No changes saved.')
     if choices=='auto' and (fresh['ready']<r['ready'] or fresh['stable']<r['stable']):
         raise ValueError('The automatic pass reduced timing support. No changes saved. Review individually.')
-    def stats(s):return {k:s[k] for k in ('stable','ready','timing','readiness')}
+    def stats(s):
+        data={k:s[k] for k in ('stable','ready','timing','readiness')}
+        if s.get('neural'):data['supported']=s['neural']['agreed']
+        return data
     fresh.update(seconds=r['seconds'],warning=r['warning'],fitHash=r['fitHash'],reused=True,
                  repair=dict(before=stats(r),after=stats(fresh),changes=picks,automatic=choices=='auto'))
     p.update(cues=trial['cues'],sync=fresh,manualEdits=True)

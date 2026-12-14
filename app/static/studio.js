@@ -269,7 +269,7 @@ function review(q){
  }
 }
 $('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
-for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','fine','precision','selectedTiming'])$(action).onclick=async()=>{
+for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','neural','fine','precision','selectedTiming'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
  if(action==='precision'||action==='selectedTiming'){
@@ -278,7 +278,7 @@ for(const action of ['repair','reference','undo','choices','guide','recheck','sp
    if(!picks.length)return note('Select a suggested change first.')
    stopPreview();form.append('choices',JSON.stringify(picks))
  }
- if(action==='sync'||action==='fine'){
+ if(action==='sync'||action==='neural'||action==='fine'){
    if(dirty)return note('Save your timeline edits first.')
    stopPreview()
    if(action==='fine'){
@@ -530,10 +530,21 @@ function renderSync(){
  const r=project.sync
  const back=returnToWord;returnToWord=null
  $('sync').disabled=!project.cues.some(c=>c.words?.length)
+ $('neural').disabled=$('sync').disabled||!project.tracks.vocals
+ $('neural').title=project.tracks.vocals?'Run all checks using the mix and isolated vocals':'Requires full analysis with vocals'
  $('syncPanel').hidden=!r
  $('syncHint').hidden=!!r
  if(!r)return
  renderPrecision(r)
+ const n=r.neural
+ $('modelSummary').hidden=!n
+ if(n){
+   const summary=document.createElement('b'),details=document.createElement('small')
+   summary.textContent='Neural timing · '+n.agreed+' of '+n.compared+' comparable words supported'+(n.compared?' ('+(100*n.agreed/n.compared).toFixed(1)+'%)':'')+' · '+n.device.toUpperCase()
+   details.textContent='Wav2Vec2 and Lyrics Aligner both place the start and end within 100 ms of the saved word. '+n.conflict+' disagreements to hear · '+n.window+' words touch a clip boundary in a phonetic fit. Model agreement is an estimate. Human-verified accuracy is unknown.'
+   $('modelSummary').replaceChildren(summary,details)
+ }
+ $('syncFilter').querySelector('[value=neural]').disabled=!n
  audition.preload='none'
  audition.src='/api/'+id+'/audio/'+r.source
  const pct=v=>v==null?'—':v+'%'
@@ -541,7 +552,7 @@ function renderSync(){
  for(const [label,value,detail] of [
   ['Lyric agreement',pct(r.lyricAgreement),r.lyricLines+' lines with speech readings'],
   ['Timing stability',pct(r.timing),r.stable+' stable of '+r.compared+' words with two fits'],
-  ['Lip-sync readiness',pct(r.readiness),r.ready+' of '+r.total+' words passed all checks']]){
+  ['Strict checks passed',pct(r.readiness),r.ready+' of '+r.total+' words passed all checks']]){
     const el=document.createElement('div'),big=document.createElement('b'),sub=document.createElement('small')
     big.textContent=value;sub.textContent=detail
     el.append(label,big,sub);$('syncStats').append(el)
@@ -556,7 +567,7 @@ function renderSync(){
  }
  const count=r.words.filter(w=>w.review).length
  $('syncFilter').options[0].textContent='Priority checks ('+count+')'
- $('syncFilter').value=back?.id===id?'all':count?'priority':'all'
+ $('syncFilter').value=back?.id===id?'all':n?.conflict?'neural':count?'priority':'all'
  renderWords()
  if(back?.id===id){
    const idx=r.words.findIndex(w=>w.cue===back.cue&&w.index===back.index)
@@ -568,7 +579,7 @@ function renderWords(){
  const mode=$('syncFilter').value
  const rank=w=>w.flags.includes('Check nearby audio')?0:w.refits===0?1:w.refits===2?2:3
  const size=w=>Math.max(Math.abs(w.startDeltaMs||0),Math.abs(w.endDeltaMs||0))
- const list=project.sync.words.filter(w=>mode==='all'||(mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
+ const list=project.sync.words.filter(w=>mode==='all'||(mode==='neural'?w.neural?.status==='Check timing':mode==='window'?w.window?.length:mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
  if(mode==='priority')list.sort((a,b)=>rank(a)-rank(b)||size(b)-size(a))
  $('syncList').replaceChildren()
  $('syncDetail').hidden=!list.length
@@ -595,6 +606,28 @@ function showWord(w){
  $('syncPhrase').textContent=c.text
  const shift=v=>v==null?'—':(v>0?'+':'')+v+' ms'
  $('syncReason').textContent=[w.delivery,w.flags.join(', ')||'Passed checks',w.refits+' fits','Start '+shift(w.startDeltaMs),'End '+shift(w.endDeltaMs)].join(' · ')
+ const detail=$('modelDetail'),n=w.neural
+ detail.replaceChildren();detail.hidden=!n&&!w.window
+ if(w.window){
+   const warning=document.createElement('small')
+   warning.textContent='Clip boundary at '+w.window.join(' and ')+'. Treat this offset as inconclusive.'
+   detail.append(warning)
+ }
+ if(n){
+   const title=document.createElement('b')
+   title.textContent=n.status+' · compare the same word'
+   detail.append(title)
+   const line=document.createElement('div');line.className='actions'
+   for(const [key,t] of [['Saved',[w.start,w.end]],['Wav2Vec2',n.ctc],['Singing · vocal',n.vocal],['Singing · mix',n.mix]]){
+     if(!t)continue
+     const b=document.createElement('button')
+     b.textContent='▶ '+key+'  '+t[0].toFixed(3)+'–'+t[1].toFixed(3)
+     b.onclick=()=>preview(t[0],t[1]);line.append(b)
+   }
+   const sub=document.createElement('small')
+   sub.textContent='These previews play the isolated vocal at each estimated interval. Charsiu mean phone support at scan time '+(n.support==null?'unavailable':n.support+'/100')+Object.entries(n.alternatives).map(([k,v])=>' · '+k+' '+(v??'—')).join('')
+   detail.append(line,sub)
+ }
  $('phoneStrip').replaceChildren()
  const locked=!w.phones.length||c.reviewed||project.transcript==='Reviewed'
  $('fineTools').hidden=$('fineHelp').hidden=!!locked
@@ -613,6 +646,9 @@ function selectPhone(k){
  const ph=focusWord.phones[k]
  Array.from($('phoneStrip').children).forEach((b,i)=>b.classList.toggle('active',i===k))
  $('phoneInfo').textContent=ph.phone+' · '+ph.start.toFixed(3)+'–'+ph.end.toFixed(3)+' s · support '+(ph.support==null?'unverified':ph.support+'/100')+' · '+ph.voicedPct+'% voiced · '+ph.refits+' fits'
+ const vowels=focusWord.neural?.vowels||[]
+ const v=vowels.findIndex(item=>item.index===k)
+ if(v>=0)$('phoneInfo').textContent+=' · Vowel '+(v+1)+' of '+vowels.length+' · '+vowels[v].durationMs+' ms'+(vowels[v].held?' · held':'')
  $('fineTime').value=ph[$('edge').value].toFixed(3)
  drawSyncWave()
 }
@@ -669,13 +705,13 @@ function renderPrecision(r){
    !plan.length?'No further moves passed the timing safeguards.':
    strong+' strong · '+(plan.length-strong)+' for listening. Strong matches have two close fits and a clearer sound change. Applying a pass replaces the previous Undo snapshot.'
  const last=r.repair
- $('precisionResult').textContent=last?last.changes.length+(last.changes.length===1?' boundary':' boundaries')+' updated · Stability '+last.before.timing+'% → '+last.after.timing+'% · Readiness '+last.before.readiness+'% → '+last.after.readiness+'% · Same fits used for comparison.':''
+ $('precisionResult').textContent=last?last.changes.length+(last.changes.length===1?' boundary':' boundaries')+' updated · Stability '+last.before.timing+'% → '+last.after.timing+'% · Readiness '+last.before.readiness+'% → '+last.after.readiness+'%'+(last.after.supported==null?'':' · Neural support '+last.before.supported+' → '+last.after.supported+' words')+' · Same fits used for comparison.':''
  const rows=$('precisionRows');rows.replaceChildren()
  for(const x of plan){
    const w=project.cues[x.cue-1].words[x.index]
    const row=document.createElement('div'),label=document.createElement('label'),box=document.createElement('input')
    row.className='actions';box.type='checkbox';box.value=x.id
-   label.append(box,' '+x.old.toFixed(3)+'s · '+x.text+' '+x.edge+' '+(x.delta>0?'+':'')+x.delta+' ms'+(x.edges.length>1?' · linked':'')+(x.auto?' · strong':' · review'))
+   label.append(box,' '+x.old.toFixed(3)+'s · '+x.text+' '+x.edge+' '+(x.delta>0?'+':'')+x.delta+' ms'+(x.edges.length>1?' · linked':'')+(x.auto?' · strong':' · review')+(x.source==='neural'?' · neural suggestion':x.confirmed===true?' · neural support':x.confirmed===false?' · no neural consensus':''))
    row.append(label)
    for(const t of ['Saved','Proposed']){
      const b=document.createElement('button')
