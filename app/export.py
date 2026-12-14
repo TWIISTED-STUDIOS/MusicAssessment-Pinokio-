@@ -67,6 +67,8 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
+        dump('RepeatedLines',p.get('comparisons',[]))
+        dump('ExcludedCues',p.get('suppressed',[]))
         dump('Alternatives',p.get('alternatives',[]))
         table('Review',['start','end','reason'],p['quality']['flags'])
         shapes={'closed':'P B M','lip-teeth':'F V','tongue':'TH DH L','rounded':'W UW OW OY UH',

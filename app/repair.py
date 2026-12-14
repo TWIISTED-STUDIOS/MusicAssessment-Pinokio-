@@ -1,6 +1,8 @@
 """Local English second pass. All times are relative to decoded sample zero."""
 import itertools, sys, gc, subprocess, json, re
 from difflib import SequenceMatcher
+from timing import clean, locate
+from arrangement import suggestions, arrange
 import numpy as np
 from pipeline import ROOT, MODELS, weight, write_json, sig, sf, voices, speaker_encoder
 
@@ -28,10 +30,11 @@ def audit(p):
     flags=[]
     def flag(a,b,why):flags.append(dict(start=a,end=b,reason=why))
     for a,b in gaps(p):flag(a,b,'Vocal energy without lyrics')
-    words=phones=aligned=0
+    words=phones=aligned=covered=0
     for c in p['cues']:
         ws=c.get('words',[])
         words+=len(ws)
+        covered+=sum(bool(w.get("phones")) for w in ws)
         phones+=sum(len(w.get('phones',[])) for w in ws)
         if ws and all(w.get('phones') for w in ws):aligned+=1
         else:flag(c['start'],c['end'],'Incomplete phonemes')
@@ -42,7 +45,8 @@ def audit(p):
         for w in ws:
             if w['end']-w['start']>2:flag(w['start'],w['end'],'Check long word')
     p['aligned']=aligned
-    p['quality']=dict(words=words,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
+    p['comparisons']=suggestions(p['cues']) if p.get('transcript')!='Reviewed' else []
+    p['quality']=dict(words=words,covered=covered,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
                       vocalCheck='vocals' in p['tracks'])
 
 def evidence(y,device,progress):
@@ -62,11 +66,15 @@ def evidence(y,device,progress):
             x=torch.from_numpy(y[start:s+256000])[None].to(device)
             logits=model(x)[0][0]
             offset=(s-start)//320
-            result.extend(logits[offset:offset+700].argmax(-1).cpu().tolist())
+            result.append(logits[offset:offset+700].log_softmax(-1).cpu().numpy())
+    scores=np.concatenate(result)
+    result=scores.argmax(-1).tolist()
     labels=bundle.get_labels()
     def decode(a,b):
         ids=result[round(a*50):round(b*50)]
         return ''.join(labels[i] for i,_ in itertools.groupby(ids) if i).replace('|',' ').strip().lower()
+    decode.scores=scores
+    decode.labels=labels
     return decode
 
 def agreement(s,t):
@@ -167,7 +175,7 @@ def align(folder,p,progress):
         for row in json.loads((folder/'alignment.json').read_text('utf8')):
             c=p['cues'][row['index']]
             c['words']=row['words']
-            c['alignment']='PocketSphinx'
+            c['alignment']='PocketSphinx' if all(w.get('phones') for w in row['words']) else 'Partial PocketSphinx'
     finally:(folder/'pending.json').unlink(missing_ok=True)
     audit(p)
 
@@ -191,12 +199,16 @@ def enhance(folder,p,device,progress):
     if auto and stem and not p.get('manualEdits'):
         run(lambda where:recover(folder,p,small,where,decode,progress))
         trim(p)
+        clean(p,decode)
     cues=p['cues']
     if decode:
+        progress('Locating words using independent English alignment')
+        try:locate(p,decode.scores,decode.labels,auto and stem and not p.get('manualEdits'))
+        except Exception as exc:p['errors'].append('CTC alignment · '+str(exc)[:180])
         for c in cues:
             alt=decode(c['start'],c['end'])
             c.update(acousticText=alt,agreement=agreement(c['text'],alt))
-    if stem and cues and not p.get('manualEdits'):
+    if stem and cues and not p.get('manualEdits') and (p.get('fresh') or any(c['role']=='Unassigned' for c in cues)):
         progress('Comparing voices on repaired cues')
         count=p.get('voiceCount',len({c['role'] for c in cues if c['role'].startswith('Voice ')}))
         enc=run(lambda _:speaker_encoder(progress)) if count>1 else None
@@ -207,12 +219,21 @@ def enhance(folder,p,device,progress):
             p['grouping']='CAMPPlus' if enc else 'Pitch and spectrum'
             # Keep cluster names consistent with existing assignments.
             labels=sorted(set(c['role'] for c in cues)-{'Unassigned'})
-            if 1<len(labels)<=6:
+            if p.get('fresh'):
+                ordered=list(dict.fromkeys(c['role'] for c in cues if c['role'] in labels and c['end']-c['start']>=.8))
+                ordered.extend(label for label in labels if label not in ordered)
+                mapping=dict(zip(ordered,labels))
+                for c in cues:c['role']=mapping.get(c['role'],c['role'])
+            elif 1<len(labels)<=6:
                 from collections import Counter
                 votes=Counter((c['role'],r) for c,r in zip(cues,old))
                 best=max(itertools.permutations(labels),key=lambda perm:sum(votes[pair] for pair in zip(labels,perm)))
                 mapping=dict(zip(labels,best))
                 for c in cues:c['role']=mapping.get(c['role'],c['role'])
+    if p.get('fresh') or p.get('refreshStructure'):arrange(p)
+    p.pop('fresh',None)
+    p.pop('refreshStructure',None)
+    p['version']=3
     if cues:
         try:align(folder,p,progress)
         except Exception as exc:p['errors'].append('Alignment failed · '+str(exc)[:240])

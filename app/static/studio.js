@@ -90,15 +90,37 @@ $('upload').onsubmit=async e=>{
 async function save(){
  if(!dirty)return
  const r=await api('/'+id+'/save',{revision:project.revision,cues:project.cues,sections:project.sections})
- review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
+ project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
  if(tab===2)choose(tab)
 }
 function review(q){
- $('summary').textContent=q.words+' words · '+q.phones+' phonemes · '+q.aligned+' cues with phonemes'
+ $('summary').textContent=q.covered+' / '+q.words+' words with phonemes · '+q.phones+' phonemes · '+q.aligned+' complete cues'
  $('reviewCount').textContent=q.flags.length+' checks to review'
  $('limits').textContent=(!q.vocalCheck?'Gap detection requires the vocal stem. ':'')+
    (project.manualEdits||project.transcript==='Imported'?'Manual lyrics protected. Automatic gap filling is disabled. ':'')+
    'Timing and voice groups are estimates. Listen before using lip-sync.'
+ function listen(time){
+   const button=document.createElement('button')
+   button.textContent='▶ '+fmt(time)
+   button.onclick=()=>{loop=false;$('loop').classList.remove('active');seek(time);player.play()}
+   return button
+ }
+ $('repeatChecks').hidden=!project.comparisons?.length
+ $('repeats').replaceChildren()
+ for(const item of project.comparisons||[]){
+   const line=document.createElement('p')
+   const original=project.cues.find(c=>c.start===item.start)
+   line.append(listen(item.start),' '+(original?.text||''),document.createElement('br'),
+     listen(item.example),' Other reading in context · '+item.text)
+   $('repeats').append(line)
+ }
+ $('silentChecks').hidden=!project.suppressed?.length
+ $('excluded').replaceChildren()
+ for(const item of project.suppressed||[]){
+   const line=document.createElement('p')
+   line.append(listen(item.start),' '+item.text+' · '+item.reason)
+   $('excluded').append(line)
+ }
  $('compare').hidden=!project.alternatives?.length
  $('variants').replaceChildren()
  for(const alt of project.alternatives||[]){
@@ -314,7 +336,7 @@ function chart(){
  el.onclick=e=>seek((1500*e.offsetX/el.clientWidth-70)*T/1400)
 }
 async function boot(){
- let s=await api();library(s);if(!s.gpu)$('model').value='base.en'
+ let s=await api();library(s);if(!s.gpu)$('model').value='base.en';else if(/RTX (3090|4090|5090)/i.test(s.gpu))$('model').value='large-v3'
  if(s.job.busy)await monitor()
  else if(s.projects.length)await openProject(s.projects[0].id)
 }

@@ -70,8 +70,9 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     with (d/'source').open('wb') as f:shutil.copyfileobj(file.file,f)
     def task(progress):
         result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress)
-        result.update(version=2,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
+        result.update(version=3,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
         if english and (model!='off' or result['cues']):
+            result['fresh']=True
             enhance(d,result,result['device'],progress)
         else:audit(result)
         write_json(d/'project.json',result)
@@ -112,7 +113,7 @@ def save(pid:str,changes:dict):
             p[name]=sorted(out,key=lambda r:r['start'])
         if len(old)!=len(p['cues']):p['manualEdits']=True
         audit(p);p['revision']+=1;write_json(d/'project.json',p)
-        return dict(revision=p['revision'],markers=markers(p),quality=p['quality'])
+        return dict(revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'])
     finally:lock.release()
 
 def revise(d,p):
@@ -166,7 +167,8 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
                 parts=['bass','other'] if 'bass' in p['tracks'] else ['mix']
                 harm=sum(sf.read(d/(k+'.wav'),dtype='float32')[0].mean(1) for k in parts)
                 p['key'],p['chords'],chroma=harmony(harm,p['beats'])
-                if not p.get('sectionsEdited') and (p.get('revision',0)==0 or p.get('version')==2):
+                if not p.get('sectionsEdited') and (p.get('revision',0)==0 or p.get('version') in (2,3)):
+                    p['refreshStructure']=True
                     p['sections']=sections(p['tracks'],chroma,p['downbeats'],p['duration'])
                 del harm
             enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
