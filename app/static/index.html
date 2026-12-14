@@ -14,19 +14,28 @@
 <label id="drop"><input type="file" id="file" name="file" accept="audio/*,.flac,.m4a,.aif,.aiff,.ogg" required><strong id="chosen">Drop audio or browse</strong><small>WAV, MP3, FLAC, M4A · up to 15 minutes</small></label>
 <div class="grid">
 <label>Analysis<select id="mode" name="mode"><option value="full">Full · four stems</option><option value="quick">Quick · mix only</option></select></label>
-<label>Transcription<select name="model" id="model"><option value="turbo">Whisper Turbo</option><option value="small.en">Small · English</option><option value="base.en">Base · English</option><option value="off">Off</option></select></label>
+<label>Transcription<select name="model" id="model"><option value="large-v3">Large v3 · first-use download</option><option value="turbo" selected>Whisper Turbo</option><option value="small.en">Small · English</option><option value="base.en">Base · English</option><option value="off">Off</option></select></label>
 <label>Voice groups<select name="voices"><option value="2">2 performers</option><option value="1">1 performer</option><option value="3">3 performers</option><option value="4">4 performers</option><option value="0">Leave unassigned</option></select></label>
 <label>Beats per bar<select name="meter"><option value="4">4 · regular</option><option value="3">3 · regular</option><option value="0">Use raw predictions</option></select></label></div>
 <label>Timed lyrics · optional<input id="subtitle" type="file" name="subtitle" accept=".srt,.vtt"></label>
+<label class="check"><input type="checkbox" checked name="english" value="true"> English verification, gap repair &amp; phonemes</label>
 <label class="check"><input type="checkbox" name="cpu" value="true"> Force CPU processing</label>
 <button id="analyse" class="primary wide">Analyse track &nbsp; →</button>
-<small id="hint">Your audio stays local. Small English downloads on first use.</small>
+<small id="hint">Your audio stays local. Large v3 downloads on first use.</small>
 </form></section>
 <section id="progress" class="panel" hidden><div class="eyebrow">PROCESSING LOCALLY</div><h2 id="stage"></h2><div class="bar"></div><p>See the Pinokio terminal for processing progress.</p></section>
 <section id="studio" hidden>
 <div class="between wrap"><div><div class="eyebrow" id="tag"></div><h1 id="title"></h1></div>
 <div class="actions"><button id="save">Save edits</button><button id="align">Align English</button><select id="package" aria-label="Export contents"><option value="false">Analysis</option><option value="true">Analysis + WAVs</option></select><button id="export" class="primary">Export ZIP ↓</button></div></div>
 <div id="stats"></div><div id="notice" hidden></div>
+<div class="panel review">
+<div class="between wrap"><strong id="summary"></strong><div class="actions"><button id="undo" hidden>Undo last pass</button><button id="repair">Repair English</button></div></div>
+<details id="checks"><summary id="reviewCount"></summary><div id="flags"></div></details>
+<details id="compare" hidden><summary>Compare alternate lyrics</summary><div id="variants"></div></details>
+<details><summary>Import reviewed ZIP or timed lyrics</summary>
+<p>A matching reviewed ZIP replaces lyrics, labels, timing, chords and sections. VTT or SRT replaces the vocal timeline and runs English alignment. Keep your audio and beat grid. Undo restores the previous pass.</p>
+<div class="actions"><input id="report" type="file" accept=".zip,.srt,.vtt"><button id="reference">Apply reference</button></div></details>
+<small id="limits"></small></div>
 <div class="panel timeline">
 <div class="transport"><button id="play" aria-label="Play or pause">▶︎</button><b id="clock"></b><span id="total"></span><select id="source" aria-label="Solo track"></select><button id="loop">Loop cue</button><span class="spacer"></span><label>Zoom <input type="range" id="zoom" min="1" max="20" value="1" step=".5"></label></div>
 <div id="scroller"><canvas id="lanes"></canvas></div><audio id="audio" preload="auto"></audio>

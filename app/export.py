@@ -36,6 +36,8 @@ def markers(p):
     return [dict(time=t,kind=k,note=n) for t,k,n in sorted(m)]
 
 def bundle(folder,p,stems):
+    from repair import audit
+    audit(p)
     dst=folder/('Studio.zip' if stems else 'Analysis.zip')
     tmp=dst.with_suffix('.part')
     with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED,compresslevel=2,allowZip64=True) as z:
@@ -64,10 +66,21 @@ def bundle(folder,p,stems):
                 phones.extend(dict(**q,role=c['role'],cue=i,word=w['text']) for q in w.get('phones',[]))
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
+        dump('Quality',p['quality'])
+        dump('Alternatives',p.get('alternatives',[]))
+        table('Review',['start','end','reason'],p['quality']['flags'])
+        shapes={'closed':'P B M','lip-teeth':'F V','tongue':'TH DH L','rounded':'W UW OW OY UH',
+                'open':'AA AE AH AO AW AY','spread':'IY IH EH EY','narrow':'SH ZH CH JH R'}
+        lookup={phone:shape for shape,group in shapes.items() for phone in group.split()}
+        dump('Visemes',[{**q,'shape':lookup.get(q['phone'].rstrip('012'),'neutral')} for q in phones])
+        dump('Sections',p['sections'])
         z.writestr('Pulse.mid',midi([(t,t+.04,84 if t in p['downbeats'] else 72) for t in p['beats']],115))
         z.writestr('Pitch.mid',midi(melody(p['pitch'])))
         report=['# '+p['title'],'',f"Duration {p['duration']} seconds · {p['bpm']} BPM · {p['key']} · {p['lufs']} LUFS",
           '', '## Arrangement and performance cues','']
+        q=p['quality']
+        report[3:3]=['## Timing review','',f"{q['words']} words, {q['phones']} phonemes, {q['aligned']} cues with complete phone lists. Check {len(q['flags'])} flags in Review.csv before lip-sync.",'']
+        report += [f"- {clock(s['start'])}  {s['label']} — {s['direction']}" for s in p['sections'] if s.get('direction')]
         report += [f"- {clock(m['time'])}  {m['kind']} — {m['note']}" for m in marks if m['kind']!='Downbeat']
         report+=['','Beat, chord, pitch, phoneme, voice and energy boundaries are estimates. Voice clusters can reflect register or processing. Confirm performers and sync by ear. Bright hits include cymbals and claps. Pitch MIDI follows the dominant pitch. MIDI uses absolute time at 120 BPM. Energy uses 100 ms mono RMS in dBFS.','',*p['errors']]
         z.writestr('Director.md','\n'.join(report))

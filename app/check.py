@@ -22,7 +22,7 @@ if '--install' in sys.argv:
     import time
     from tqdm import tqdm
     # Use the same filenames and SHA256 values as Whisper's official cache.
-    for key in ['turbo','base.en']:
+    for key in ['turbo','base.en','small.en']:
         url=whisper._MODELS[key]
         WEIGHTS[url.split('/')[-1]]=(url,url.split('/')[-2])
     for name in WEIGHTS:
@@ -35,5 +35,5 @@ if '--install' in sys.argv:
                 if attempt==2:raise
                 print('Download interrupted. Retrying.',str(e),flush=True)
                 time.sleep(4)
-    (ROOT/'.installed').write_text('1.0')
+    (ROOT/'.installed').write_text('2.0')
 print('Soundmark checks complete')

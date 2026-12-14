@@ -6,6 +6,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pipeline import *
 from export import bundle,markers
 import torch,uvicorn
+from repair import audit, enhance, align as align_words
+from reference import apply_report
 
 torch.set_num_threads(min(10,os.cpu_count() or 2))
 projects=DATA/'projects'
@@ -53,8 +55,8 @@ def status():
     return dict(gpu=gpu,projects=sorted(items,key=lambda p:-p['modified']),job=state.copy())
 
 @api.post('/api/import')
-def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False)):
-    if model not in ['base.en','small.en','turbo','off'] or meter not in [0,3,4] or not 0<=voices<=6:raise HTTPException(400,'Invalid analysis choices')
+def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False)):
+    if model not in ['base.en','small.en','turbo','large-v3','off'] or meter not in [0,3,4] or not 0<=voices<=6:raise HTTPException(400,'Invalid analysis choices')
     if file.size and file.size>1024**3:raise HTTPException(413,'Audio exceeds 1 GB')
     if lock.locked():raise HTTPException(409,'Wait for your current task')
     d=projects/uuid.uuid4().hex[:12];d.mkdir()
@@ -68,14 +70,17 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     with (d/'source').open('wb') as f:shutil.copyfileobj(file.file,f)
     def task(progress):
         result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress)
-        result['revision']=0
+        result.update(version=2,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
+        if english and (model!='off' or result['cues']):
+            enhance(d,result,result['device'],progress)
+        else:audit(result)
         write_json(d/'project.json',result)
         (d/'source').unlink(missing_ok=True)
     return begin(d,task)
 
 @api.get('/api/{pid}')
 def project(pid:str):
-    d=folder(pid);p=read(d);return dict(**p,markers=markers(p))
+    d=folder(pid);p=read(d);audit(p);return {**p,'markers':markers(p),'canUndo':(d/'before.json').exists()}
 
 @api.get('/api/{pid}/audio/{track}')
 def audio(pid:str,track:str):
@@ -97,25 +102,76 @@ def save(pid:str,changes:dict):
                 if not 0<=a<b<=p['duration']:raise HTTPException(400,'Check start and end times')
                 if name=='cues':
                     text=str(row['text']).strip()[:3000]
-                    c=old.get((a,b,text),dict(start=a,end=b,text=text))
+                    c=old.get((a,b,text),dict(start=a,end=b,text=text,edited=True))
+                    if c.get('edited') or row['role']!=c.get('role'):p['manualEdits']=True
                     c['role']=str(row['role'])[:64];out.append(c)
-                else:out.append(dict(start=a,end=b,label=str(row['label'])[:80]))
+                else:
+                    original=next((r for r in p[name] if r['start']==a and r['end']==b),{})
+                    out.append({**original,'start':a,'end':b,'label':str(row['label'])[:80]})
+            if name=='sections' and out!=p[name]:p['sectionsEdited']=True
             p[name]=sorted(out,key=lambda r:r['start'])
-        p['revision']+=1;write_json(d/'project.json',p)
-        return dict(revision=p['revision'],markers=markers(p))
+        if len(old)!=len(p['cues']):p['manualEdits']=True
+        audit(p);p['revision']+=1;write_json(d/'project.json',p)
+        return dict(revision=p['revision'],markers=markers(p),quality=p['quality'])
     finally:lock.release()
+
+def revise(d,p):
+    p['revision']=read(d)['revision']+1
+    audit(p)
+    write_json(d/'before.json',read(d))
+    write_json(d/'project.json',p)
 
 @api.post('/api/{pid}/align')
 def align(pid:str):
     d=folder(pid)
     def task(progress):
-        progress('Aligning English words and phonemes')
-        subprocess.run([sys.executable,str(ROOT/'align.py'),str(d)],check=True,timeout=1200)
         p=read(d)
-        results=json.loads((d/'alignment.json').read_text('utf8'))
-        for r in results:p['cues'][r['index']]['words']=r['words']
-        p['revision']+=1;p['aligned']=len(results)
-        write_json(d/'project.json',p)
+        align_words(d,p,progress)
+        revise(d,p)
+    return begin(d,task)
+
+@api.post('/api/{pid}/repair')
+def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),action:str=Form('repair')):
+    import io
+    d=folder(pid)
+    data=None
+    filename=report.filename if report else ''
+    if report and report.filename:
+        if report.size and report.size>256*1024**2:raise HTTPException(413,'Report exceeds 256 MB')
+        data=report.file.read(256*1024**2+1)
+    def task(progress):
+        p=read(d)
+        if revision!=p['revision']:raise ValueError('Reload the latest project before repairing.')
+        if action=='undo':
+            p=json.loads((d/'before.json').read_text('utf8'))
+        elif action=='reference' and data and filename.lower().endswith(('.vtt','.srt')):
+            if len(data)>2000000:raise ValueError('Timed lyrics must be under 2 MB')
+            cues=captions(data.decode('utf-8-sig'))
+            if max(c['end'] for c in cues)>p['duration']:raise ValueError('Captions extend beyond the end of this audio')
+            for c in cues:c['role']='Unassigned'
+            count=p.get('voiceCount',len({c['role'] for c in p['cues'] if c['role'].startswith('Voice ')}))
+            p.update(cues=cues,alternatives=[],transcript='Imported',manualEdits=False,voiceCount=count)
+            enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
+        elif action=='reference' and data:
+            progress('Checking reviewed report against track')
+            apply_report(p,io.BytesIO(data))
+        elif action=='repair':
+            if p['transcript']=='Reviewed':raise ValueError('Reviewed timing is protected. Undo the import to repair auto lyrics.')
+            if p['transcript']=='off' and not p['cues']:
+                rows=transcribe(d,'small.en','cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
+                for row in rows:row['role']='Unassigned'
+                p.update(cues=rows,transcript='small.en')
+            if not p.get('manualEdits'):
+                progress('Updating harmony and sections from saved audio')
+                parts=['bass','other'] if 'bass' in p['tracks'] else ['mix']
+                harm=sum(sf.read(d/(k+'.wav'),dtype='float32')[0].mean(1) for k in parts)
+                p['key'],p['chords'],chroma=harmony(harm,p['beats'])
+                if not p.get('sectionsEdited') and (p.get('revision',0)==0 or p.get('version')==2):
+                    p['sections']=sections(p['tracks'],chroma,p['downbeats'],p['duration'])
+                del harm
+            enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
+        else:raise ValueError('Select the reviewed report ZIP first.')
+        revise(d,p)
     return begin(d,task)
 
 @api.post('/api/{pid}/export')

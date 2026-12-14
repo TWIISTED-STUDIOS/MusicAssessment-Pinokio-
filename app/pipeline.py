@@ -12,6 +12,7 @@ MODELS=DATA/'models'
 SR=48000
 SOURCES=['vocals','drums','bass','other']
 WEIGHTS={
+ 'english-ctc.pt':('https://download.pytorch.org/torchaudio/models/wav2vec2_fairseq_base_ls960_asr_ls960.pth','488fd4f16de84438ffc945334278c1b9fb9b7159a806c1080b16111a958c945d'),
  'camp.onnx':('https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx','e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25'),
  'demucs.th':('https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th','8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4'),
  'final0.ckpt':('https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt','8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331')}
@@ -131,6 +132,8 @@ def captions(text):
             if not t.strip() or '-->' in t:break
             words.append(re.sub('<[^>]+>','',t.strip()))
         if words:cues.append(dict(start=seconds(match[1]),end=seconds(match[2]),text=' '.join(words)))
+    if any(not 0<=r["start"]<r["end"]<=901 for r in cues):raise ValueError("Invalid caption range")
+    cues.sort(key=lambda row:row["start"])
     if not cues:raise ValueError('No timed captions found. Choose a valid VTT or SRT file.')
     return cues
 
@@ -171,10 +174,16 @@ def harmony(mono,beats):
     if total.std()>1e-6:
         key=max((np.corrcoef(total,np.roll(p,j))[0,1],n+mode) for p,mode in zip(profiles,[' major',' minor']) for j,n in enumerate(NOTES))[1]
     cuts=beats[::2] if len(beats)>3 else np.arange(0,len(mono)/SR,1).tolist()
+    # Weak keys and borrowed chords still have to be explainable by the audio.
+    prior=set()
+    if key!='Unknown':
+        tonic=NOTES.index(key.split()[0])
+        scale=[(0,3),(3,4),(5,3),(7,4),(8,4),(10,4)] if key.endswith('minor') else [(0,4),(2,3),(4,3),(5,4),(7,4),(9,3)]
+        prior={((tonic+root)%12,k) for root,k in scale}
     chords=[]
     for a,b in zip(cuts,cuts[1:]+[len(mono)/SR]):
         c=chroma[round(a*10):max(round(a*10)+1,round(b*10))].sum(0)
-        score,name=max((float(c[j]+.85*c[(j+k)%12]+.85*c[(j+7)%12]),n+typ) for j,n in enumerate(NOTES) for k,typ in [(3,'m'),(4,'')])
+        score,name=max((float(c[j]+.85*c[(j+k)%12]+.85*c[(j+7)%12]+(.12*c.sum() if (j,k) in prior else 0)),n+typ) for j,n in enumerate(NOTES) for k,typ in [(3,'m'),(4,'')])
         chords.append(dict(start=a,end=round(b,3),label=name if score>.001 else 'N'))
     return key,chords,chroma
 
@@ -187,10 +196,19 @@ def sections(tracks,chroma,down,duration):
     diff=np.linalg.norm(np.roll(sm,20,0)-np.roll(sm,-20,0),axis=1)
     diff[:48]=0;diff[-48:]=0
     cuts=[0.]
-    for i in sig.find_peaks(diff,distance=85,prominence=max(.6,np.percentile(diff,75)*.6))[0]:
+    for i in sig.find_peaks(diff,distance=54,prominence=max(.5,np.percentile(diff,75)*.36))[0]:
         t=i/10
         if down and abs(min(down,key=lambda a:abs(a-t))-t)<1.1:t=min(down,key=lambda a:abs(a-t))
         if t-cuts[-1]>5 and duration-t>4:cuts.append(t)
+    if 'vocals' in tracks:
+        v=np.array(tracks['vocals']['levels'])
+        quiet=v<max(-50,np.percentile(v,90)-15)
+        edges=np.flatnonzero(np.diff(np.r_[0,quiet,0]))
+        for start,end in edges.reshape(-1,2):
+            if end-start<28:continue
+            for t in [start/10,end/10]:
+                if t<duration-2 and min(abs(t-c) for c in cuts)>2.5:cuts.append(float(t))
+        cuts.sort()
     out=[]
     for i,(a,b) in enumerate(zip(cuts,cuts[1:]+[duration])):
         def level(k):return float(db(np.mean(10**(np.array(tracks[k]['levels'][round(a*10):round(b*10)])/10))))
@@ -233,7 +251,12 @@ def voices(y,cues,count,encoder=None):
             x=(x-x.mean(0))/(x.std(0)+1e-7);x[:,0]*=2
         if count==1:labels=np.zeros(len(x),dtype=int)
         else:_,labels=kmeans2(x,count,minit='++',seed=17)
-        for c,label in zip(valid,labels):c['role']='Voice '+chr(65+label)
+        centers=np.array([x[labels==i].mean(0) if np.any(labels==i) else np.zeros(x.shape[1]) for i in range(count)])
+        for c,label,feature in zip(valid,labels,x):
+            c['role']='Voice '+chr(65+label)
+            if count>1:
+                distances=np.sort(np.linalg.norm(centers-feature,axis=1))
+                c['voiceMargin']=round(float((distances[1]-distances[0])/max(1e-8,distances[1])),3)
     return [[round(float(a),3),round(float(b),1)] for a,b in zip(ts,hz) if b>0]
 
 def speaker_encoder(progress):

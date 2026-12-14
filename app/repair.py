@@ -1,0 +1,219 @@
+"""Local English second pass. All times are relative to decoded sample zero."""
+import itertools, sys, gc, subprocess, json, re
+from difflib import SequenceMatcher
+import numpy as np
+from pipeline import ROOT, MODELS, weight, write_json, sig, sf, voices, speaker_encoder
+
+def activity(p):
+    levels=np.array(p['tracks'].get('vocals',{}).get('levels',[]))
+    if not levels.size:return levels.astype(bool)
+    return levels>max(-50,np.percentile(levels,90)-16)
+
+def ranges(mask):
+    edges=np.flatnonzero(np.diff(np.r_[0,mask,0]))
+    return [(int(i),int(j)) for i,j in edges.reshape(-1,2)]
+
+def gaps(p):
+    active=activity(p)
+    for c in p['cues']:
+        if c['text'] and c['text']!='[Review audio]':
+            active[round(c['start']*10):round(c['end']*10)]=False
+    holes=[]
+    for i,j in ranges(active):
+        if holes and i-holes[-1][1]<=4:holes[-1][1]=j
+        else:holes.append([i,j])
+    return [(i/10,min(j/10,p['duration'])) for i,j in holes if j-i>=14 and active[i:j].sum()>=9]
+
+def audit(p):
+    flags=[]
+    def flag(a,b,why):flags.append(dict(start=a,end=b,reason=why))
+    for a,b in gaps(p):flag(a,b,'Vocal energy without lyrics')
+    words=phones=aligned=0
+    for c in p['cues']:
+        ws=c.get('words',[])
+        words+=len(ws)
+        phones+=sum(len(w.get('phones',[])) for w in ws)
+        if ws and all(w.get('phones') for w in ws):aligned+=1
+        else:flag(c['start'],c['end'],'Incomplete phonemes')
+        if c.get('text_review') or c.get('agreement',1)<.46 or c['text']=='[Review audio]':
+            flag(c['start'],c['end'],'Check lyric against audio')
+        if c.get('voiceMargin',1)<.1:flag(c['start'],c['end'],'Similar voice matches — check performer')
+        if c.get('recovered'):flag(c['start'],c['end'],'Check recovered lyric')
+        for w in ws:
+            if w['end']-w['start']>2:flag(w['start'],w['end'],'Check long word')
+    p['aligned']=aligned
+    p['quality']=dict(words=words,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
+                      vocalCheck='vocals' in p['tracks'])
+
+def evidence(y,device,progress):
+    import torch,torchaudio as ta
+    progress('Checking English lyrics with Wav2Vec2')
+    bundle=ta.pipelines.WAV2VEC2_ASR_BASE_960H
+    model=ta.models.wav2vec2_model(**bundle._params)
+    state=torch.load(weight('english-ctc.pt',progress),map_location='cpu',weights_only=True)
+    for k in ['aux.weight','aux.bias']:state[k]=state[k][[0]+list(range(4,32))]
+    model.load_state_dict(state)
+    del state
+    model.eval().to(device)
+    result=[]
+    with torch.inference_mode():
+        for s in range(0,len(y),14*16000):
+            start=max(0,s-32000)
+            x=torch.from_numpy(y[start:s+256000])[None].to(device)
+            logits=model(x)[0][0]
+            offset=(s-start)//320
+            result.extend(logits[offset:offset+700].argmax(-1).cpu().tolist())
+    labels=bundle.get_labels()
+    def decode(a,b):
+        ids=result[round(a*50):round(b*50)]
+        return ''.join(labels[i] for i,_ in itertools.groupby(ids) if i).replace('|',' ').strip().lower()
+    return decode
+
+def agreement(s,t):
+    def norm(x):return re.sub('[^a-z]','',x.lower())
+    return round(SequenceMatcher(None,norm(s),norm(t),autojunk=False).ratio(),3)
+
+def trim(p):
+    active=activity(p)
+    if not len(active):return
+    rows=[]
+    for c in p['cues']:
+        ws=c.get('words',[])
+        if c.get('edited') or not any(w['end']-w['start']>2 for w in ws):
+            rows.append(c);continue
+        a,b=round(c['start']*10),round(c['end']*10)
+        runs=[(a+i,a+j) for i,j in ranges(active[a:b]) if j-i>=2]
+        if not runs:rows.append(c);continue
+        islands=[]
+        for i,j in runs:
+            if islands and i-islands[-1][1]<10:islands[-1][1]=j
+            else:islands.append([i,j])
+        groups=[[] for _ in islands]
+        for w in ws:
+            idx=min(range(len(islands)),key=lambda n:abs(np.clip(w['end']*10-1,*islands[n])-(w['end']*10-1)))
+            groups[idx].append(w)
+        if len(groups)>1 and len(groups[0])==1 and len(groups[-1])>=4 and islands[-1][0]-islands[0][1]>30:
+            groups[-1][:0]=groups[0];groups[0]=[]
+        for (i,j),group in zip(islands,groups):
+            if not group:continue
+            start=max(c['start'],i/10)
+            end=min(c['end'],j/10)
+            if len(group)>1 and group[1]['end']-start>1.1:
+                start=round(group[1]['end']-.68,3)
+            if start>=end:continue
+            rows.append(dict(start=start,end=end,text=' '.join(w['text'] for w in group),role=c['role'],text_review=True))
+    p['cues']=rows
+
+def recover(folder,p,y,device,decode,progress):
+    import whisper
+    missing=[(a,b) for a,b in gaps(p) if b-a>=2]
+    if not missing:return
+    p['alternatives']=[]
+    progress('Loading English recovery model')
+    models={key:whisper.load_model(key,device=device,download_root=str(MODELS)) for key in ['small.en','base.en']}
+    mix=sig.resample_poly(sf.read(folder/'mix.wav',dtype='float32')[0].mean(1),1,3)
+    for a,b in missing:
+        # A short orphan after a long skip can belong to the previous phrase.
+        orphan=next((c for c in p['cues'] if abs(c['start']-b)<.06 and len(c['text'].split())==1
+                     and not c.get('edited') and b-a>8 and c['end']-b<=2 and decode
+                     and agreement(c['text'],decode(b,c['end']))<.35),None)
+        left=max([a]+[c['end'] for c in p['cues'] if c['end']<=a+.06])
+        right=min([orphan['end'] if orphan else b]+[c['start'] for c in p['cues'] if c['start']>=b-.06 and c is not orphan])
+        start=left
+        while start<right-.2:
+            offset=max(0,round(start-(.3 if start==left else .6),3))
+            end=min(right,round(start+14.5,3))
+            if right-end<2:end=right
+            progress(f'Checking mix and vocal stem at {start:.1f}–{end:.1f}s')
+            target=decode(start,end) if decode else ''
+            candidates=[]
+            for key,source,audio in [('small.en','mix',mix),('small.en','vocals',y),('base.en','mix',mix),('base.en','vocals',y)]:
+                model=models[key]
+                piece=audio[round(offset*16000):round(end*16000)]
+                result=model.transcribe(piece,language='en',word_timestamps=True,fp16=device=='cuda',
+                                        temperature=0.,condition_on_previous_text=False,no_speech_threshold=None)
+                rows=[]
+                for seg in result['segments']:
+                    if seg.get('compression_ratio',0)>2.8 or seg.get('avg_logprob',0)<-1.35:continue
+                    words=[]
+                    for w in seg.get('words',[]):
+                        lo=max(start,round(offset+w['start'],3),rows[-1]['end'] if rows else start)
+                        hi=min(end,round(offset+w['end'],3))
+                        if hi>lo and w['word'].strip():words.append(dict(start=lo,end=hi,text=w['word'].strip()))
+                    if not words:continue
+                    rows.append(dict(start=words[0]['start'],end=words[-1]['end'],words=words,
+                                     text=' '.join(w['text'] for w in words),role='Unassigned',recovered=key+' '+source))
+                if not rows:continue
+                text=' '.join(c['text'] for c in rows)
+                score=agreement(text,target) if target else .4
+                p['alternatives'].append(dict(start=start,end=end,source=key+' / '+source,
+                                              text=text,agreement=score if target else None))
+                if score<.18:continue
+                candidates.append((score+.16*min(1,len(text)/(8*(end-start))),rows))
+            if candidates:
+                rows=max(candidates,key=lambda r:r[0])[1]
+                if orphan and rows[-1]['end']>orphan['start']:
+                    p['cues'].remove(orphan);orphan=None
+                p['cues']=[c for c in p['cues'] if c['text']!='[Review audio]' or c['end']<=start or c['start']>=end]
+                p['cues'].extend(rows)
+            start=end
+    p['cues'].sort(key=lambda c:c['start'])
+
+def align(folder,p,progress):
+    progress('Aligning English words and phonemes')
+    write_json(folder/'pending.json',p['cues'])
+    try:
+        subprocess.run([sys.executable,str(ROOT/'align.py'),str(folder)],check=True,timeout=1500)
+        for row in json.loads((folder/'alignment.json').read_text('utf8')):
+            c=p['cues'][row['index']]
+            c['words']=row['words']
+            c['alignment']='PocketSphinx'
+    finally:(folder/'pending.json').unlink(missing_ok=True)
+    audit(p)
+
+def enhance(folder,p,device,progress):
+    import torch
+    progress('Checking vocal coverage')
+    stem='vocals' in p['tracks']
+    y=sf.read(folder/('vocals.wav' if stem else 'mix.wav'),dtype='float32')[0].mean(1)
+    small=sig.resample_poly(y,1,3)
+    auto=p['transcript'] not in ('Imported','Reviewed','off')
+    if auto and not p.get('manualEdits'):trim(p)
+    def run(fn):
+        for where in ([device,'cpu'] if device=='cuda' else ['cpu']):
+            try:return fn(where)
+            except Exception as exc:
+                p['errors'].append(f'{where} · {str(exc)[:240]}')
+                if where=='cuda':progress('Retrying on CPU')
+            gc.collect()
+            if torch.cuda.is_available():torch.cuda.empty_cache()
+    decode=run(lambda where:evidence(small,where,progress))
+    if auto and stem and not p.get('manualEdits'):
+        run(lambda where:recover(folder,p,small,where,decode,progress))
+        trim(p)
+    cues=p['cues']
+    if decode:
+        for c in cues:
+            alt=decode(c['start'],c['end'])
+            c.update(acousticText=alt,agreement=agreement(c['text'],alt))
+    if stem and cues and not p.get('manualEdits'):
+        progress('Comparing voices on repaired cues')
+        count=p.get('voiceCount',len({c['role'] for c in cues if c['role'].startswith('Voice ')}))
+        enc=run(lambda _:speaker_encoder(progress)) if count>1 else None
+        old=[c['role'] for c in cues]
+        pitch=run(lambda _:voices(y,cues,count,enc))
+        if pitch is not None:
+            p['pitch']=pitch
+            p['grouping']='CAMPPlus' if enc else 'Pitch and spectrum'
+            # Keep cluster names consistent with existing assignments.
+            labels=sorted(set(c['role'] for c in cues)-{'Unassigned'})
+            if 1<len(labels)<=6:
+                from collections import Counter
+                votes=Counter((c['role'],r) for c,r in zip(cues,old))
+                best=max(itertools.permutations(labels),key=lambda perm:sum(votes[pair] for pair in zip(labels,perm)))
+                mapping=dict(zip(labels,best))
+                for c in cues:c['role']=mapping.get(c['role'],c['role'])
+    if cues:
+        try:align(folder,p,progress)
+        except Exception as exc:p['errors'].append('Alignment failed · '+str(exc)[:240])
+    audit(p)

@@ -73,13 +73,15 @@ async function openProject(pid){
    let d=document.createElement('div'),b=document.createElement('b');b.textContent=val??'—';d.append(b,label);$('stats').append(d)
  }
  $('zoom').value=1;show('studio');scrollbox.scrollLeft=0;choose(0);draw()
+ review(p.quality);$('undo').hidden=!p.canUndo;$('report').value='';$('alert').hidden=true
+ $('repair').disabled=p.transcript==='Reviewed'
  note(p.errors.join(' · ')||(p.aligned!==undefined?'English alignment completed for '+p.aligned+' of '+p.cues.length+' cues. Review timing before lip-sync.':''))
 }
 $('library').onchange=()=>{if(!busy&&$('library').value&&canLeave())openProject($('library').value);else $('library').value=id||''}
 $('new').onclick=()=>{if(busy||!canLeave())return;player.pause();$('alert').hidden=true;show('home')}
 $('back').onclick=()=>{show('studio');draw()}
 $('file').onchange=()=>$('chosen').textContent=$('file').files[0]?.name||'Drop audio or browse'
-$('subtitle').onchange=()=>{$('model').disabled=!!$('subtitle').files.length;$('hint').textContent=$('model').disabled?'Timed lyrics replace automatic transcription.':'Your audio stays local. Small English downloads on first use.'}
+$('subtitle').onchange=()=>{$('model').disabled=!!$('subtitle').files.length;$('hint').textContent=$('model').disabled?'Timed lyrics replace automatic transcription.':'Your audio stays local. Large v3 downloads on first use.'}
 $('upload').onsubmit=async e=>{
  e.preventDefault();if(busy)return
  $('alert').hidden=true;$('stage').textContent='Importing…';show('progress')
@@ -88,8 +90,47 @@ $('upload').onsubmit=async e=>{
 async function save(){
  if(!dirty)return
  const r=await api('/'+id+'/save',{revision:project.revision,cues:project.cues,sections:project.sections})
- project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
+ review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
  if(tab===2)choose(tab)
+}
+function review(q){
+ $('summary').textContent=q.words+' words · '+q.phones+' phonemes · '+q.aligned+' cues with phonemes'
+ $('reviewCount').textContent=q.flags.length+' checks to review'
+ $('limits').textContent=(!q.vocalCheck?'Gap detection requires the vocal stem. ':'')+
+   (project.manualEdits||project.transcript==='Imported'?'Manual lyrics protected. Automatic gap filling is disabled. ':'')+
+   'Timing and voice groups are estimates. Listen before using lip-sync.'
+ $('compare').hidden=!project.alternatives?.length
+ $('variants').replaceChildren()
+ for(const alt of project.alternatives||[]){
+   const row=document.createElement('p'),go=document.createElement('button')
+   go.textContent='▶ '+fmt(alt.start)+' · '+alt.source
+   go.onclick=()=>{loop=false;$('loop').classList.remove('active');seek(alt.start);player.play()}
+   row.append(go,' '+alt.text);$('variants').append(row)
+ }
+ $('flags').replaceChildren()
+ for(const issue of q.flags){
+   const btn=document.createElement('button')
+   btn.textContent='▶ '+fmt(issue.start)+' – '+fmt(issue.end)+'   '+issue.reason
+   btn.onclick=()=>{
+     const i=project.cues.findIndex(c=>c.start<=issue.start&&c.end>issue.start)
+     if(i>=0)selectCue(i)
+     loop=false;$('loop').classList.remove('active');seek(issue.start);player.play()
+   }
+   $('flags').append(btn)
+ }
+}
+for(const action of ['repair','reference','undo'])$(action).onclick=async()=>{
+ if(busy)return
+ const form=new FormData()
+ if(action==='reference'){
+    if(!$('report').files.length)return note('Choose a reviewed ZIP, VTT or SRT first.')
+    form.append('report',$('report').files[0])
+ }
+ if(action==='undo'&&!confirm('Restore the previous pass, including its edits?'))return
+ await save()
+ form.append('revision',project.revision);form.append('action',action)
+ $('stage').textContent='Checking project…'
+ await api('/'+id+'/repair',form);await monitor()
 }
 $('save').onclick=save
 for(const action of ['align','export'])$(action).onclick=async()=>{
