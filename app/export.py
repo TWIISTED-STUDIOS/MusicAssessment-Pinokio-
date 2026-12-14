@@ -69,6 +69,15 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
+        if p.get('sync'):
+            sync=p['sync']
+            dump('LipSync',sync)
+            table('WordChecks',['cue','text','start','end','review','refits','startDeltaMs','endDeltaMs','delivery','flags'],
+                  [{**r,'flags':' / '.join(r['flags'])} for r in sync['words']])
+            table('PhoneChecks',['cue','word','phone','start','end','refits','deltaMs','activePct','voicedPct','support'],
+                  [dict(**ph,cue=r['cue'],word=r['text']) for r in sync['words'] for ph in r['phones']])
+            table('VoiceChecks',['cue','start','role','suggested'],sync['voiceSuggestions'])
+            table('VocalLayers',['cue','start','text'],sync['backing'])
         from vocal_checks import confidence
         if 'performance' in p:dump('Performance',p['performance'])
         table('AlignmentConfidence',['start','end','text','score'],[
@@ -108,7 +117,15 @@ def bundle(folder,p,stems):
           '', '## Arrangement and performance cues','']
         q=p['quality']
         report[3:3]=['## Timing review','',f"{q['timed']} of {q['words']} lyric words timed, {q['covered']} with phonemes, {q['predicted']} predicted pronunciations, {q['phones']} phonemes, {q['aligned']} cues with complete phone lists. Check {len(q['flags'])} flags in Review.csv before lip-sync.",'']
+        if p.get('sync'):
+            r=p['sync']
+            report+=['','## Lip sync review','',f"{r['ready']} of {r['total']} words passed the automatic checks. {r['stable']} of {r['compared']} words with both refits had stable edges.",
+                    'See WordChecks.csv and PhoneChecks.csv. Positive offsets indicate later estimates. These are comparisons between alignments, not verified errors.']
         report += [f"- {clock(s['start'])}  {s['label']} — {s['direction']}" for s in p['sections'] if s.get('direction')]
+        if p.get('sync'):
+            r=p['sync']
+            report+=['','## Lip sync review','',f"{r['ready']} of {r['total']} words passed the automatic checks. {r['stable']} of {r['compared']} words with both refits had stable edges.",
+                    'See WordChecks.csv and PhoneChecks.csv. Positive offsets indicate later estimates. These are comparisons between alignments, not verified errors.']
         report += [f"- {clock(m['time'])}  {m['kind']} — {m['note']}" for m in marks if m['kind']!='Downbeat']
         report+=['','Beat, chord, pitch, phoneme, voice and energy boundaries are estimates. Voice clusters can reflect register or processing. Confirm performers and sync by ear. Bright hits include cymbals and claps. Pitch MIDI follows the dominant pitch. MIDI uses absolute time at 120 BPM. Energy uses 100 ms mono RMS in dBFS.','',*p['errors']]
         z.writestr('Director.md','\n'.join(report))

@@ -29,12 +29,12 @@ for name in sorted({name for c in cues if not c.get('reviewed') for name in toke
         print('Pronunciation unavailable:',error,flush=True)
         break
 
-def attempt(words,a,b,padded=False,decoder=decoder):
+def attempt(words,a,b,padded=False,decoder=decoder,rates=None):
     if not .045<b-a<26 or any(not decoder.lookup_word(w) for w in words):return []
     x=y[round(a*16000):round(b*16000)]
     if not len(x) or np.max(np.abs(x))<.001:return []
     if np.mean(x*x)<1e-6:return []
-    for rate in ([100,145,190,230] if padded else [100,124,145,90,160]):
+    for rate in rates or ([100,145,190,230] if padded else [100,124,145,90,160]):
         raw=np.clip(sig.resample_poly(x,rate,100)*30000/max(.01,abs(x).max()),-32767,32767).astype('<i2').tobytes()
         pad=1600 if padded else 0
         if pad:raw=bytes(2*pad)+raw+bytes(2*pad)
@@ -90,6 +90,32 @@ def split_attempt(c,words,ws):
                 for w in left+right:w['method']='PocketSphinx phrase split'
                 return left+right
     return []
+
+if '--verify' in sys.argv:
+    # Refit each line with some context outside the saved cue and a second
+    # time scale. Subgroups use saved word ranges only to crop a wider window.
+    result=[]
+    for i,c in enumerate(cues):
+        if i%8==0:print(f'Checking phoneme boundaries · line {i+1} of {len(cues)}',flush=True)
+        words=tokens(c['text'])
+        a,b=c['start'],c['end']
+        passes=[]
+        if words and len(words)<=150 and b-a<25 and c.get('words'):
+            for rate,pad in ((115,.14),(142,.09)):
+                def fit(lo,hi):
+                    ws=c['words']
+                    x=max(0,(a if not lo else ws[lo]['start'])-pad)
+                    yend=min(len(y)/16000,(b if hi==len(words) else ws[hi-1]['end'])+pad)
+                    result=attempt(words[lo:hi],x,yend,decoder=decoder,rates=[rate])
+                    if result:return result
+                    if hi-lo<=1:
+                        return attempt(words[lo:hi],x,yend,True,wide,rates=[180 if rate==115 else 220]) or [None]
+                    mid=(lo+hi)//2
+                    return fit(lo,mid)+fit(mid,hi)
+                if len(c['words'])==len(words):passes.append(fit(0,len(words)))
+        result.append(passes)
+    write_json(folder/'verification.json',result)
+    sys.exit(0)
 
 out=[]
 for i,c in enumerate(cues):

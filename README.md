@@ -14,6 +14,22 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Align English** to fill missing timings while keeping your lyrics, audio and stems. Use **Repair English** for transcript review on automatic projects.
 
+## Version 6.3 lip sync review
+
+Open a saved project with aligned English words, including projects with approved repeats. Select **Check lip sync**. This optional CPU check uses local stems or the mix. It keeps existing timings, voice assignments and the Undo snapshot. A new song still uses the fast import workflow until you request this extra check.
+
+**Listen and adjust timing** opens the priority list. Listen to the line, word or individual phoneme at 1×, 0.75× or 0.5×. Check the source label above the list. The 10 ms energy display highlights the selected sound. Select Start or End, click the display or enter seconds, then use Preview and Save boundary. Shared edges move together, including between touching words. Existing cue limits and neighbouring sounds constrain the edit. Adjust by at most 500 ms per save. Each save replaces the last Undo snapshot. Reviewed report timings stay protected.
+
+The check compares the saved timeline with two PocketSphinx fits using different context and speed. Difficult lines fall back to smaller groups using the existing word ranges for context. The fits share a model and can share mistakes. Listen before changing timings. Scores are review aids and cannot establish accuracy without a human-timed reference.
+
+- **Lyric agreement** averages the available character similarity readings against the acoustic transcript. It excludes the previous timing and coverage penalties.
+- **Timing stability** shows the percentage of words with two matching word fits whose edges are stable. The usual tolerance is 85 ms. Rapid lines and short words use 50 ms. Sustained voiced vowels allow 145 ms at the end. An early or late flag needs both estimates beyond tolerance in the same direction and limited disagreement. Positive offsets mean the alternative fits place that edge later. Never apply a displayed offset blindly.
+- **Lip-sync readiness** shows the share of all lyric words that pass the strict checks, including phonemes, consistent fits and signal support. Unverified words do not pass. This score can be low even when playback sounds right.
+- **Phoneme support** measures boundary consistency for identical pronunciations. Vowels also use vocal energy and pitched frames. Quiet consonants can be correct. Blank scores indicate missing evidence.
+- **Voice checks** compare clips with other longer, confident examples from each group, excluding the current line. Potential simultaneous pitches are kept out of the speaker examples. These checks suggest listening points and leave assignments unchanged.
+
+The export adds LipSync.json, WordChecks.csv, PhoneChecks.csv, VoiceChecks.csv and VocalLayers.csv. The local sync-fits.json cache lets a boundary edit refresh the scores without rerunning both fits. If the cache is unavailable, rerun Check lip sync. Editing the vocal timeline or realigning can clear stale results.
+
 ## Version 6.2 vocal review
 
 Use **Direct alignment · skip Whisper** with a full English TXT and four stems. For a saved, unedited V6.1 Direct TXT project, use **Recheck direct TXT**. It reuses saved audio and rebuilds vocal timings and speaker groups. Export valuable edits first. **Undo last pass** keeps one previous snapshot. A new pass replaces that snapshot.

@@ -6,7 +6,7 @@ const fmt=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padS
 function fail(e){$('alert').hidden=false;$('alert').textContent=e.message||String(e);window.scrollTo(0,0)}
 window.addEventListener('unhandledrejection',e=>fail(e.reason))
 function note(text){$('notice').hidden=!text;$('notice').textContent=text}
-function show(view){for(const k of ['home','progress','studio'])$(k).hidden=k!==view}
+function show(view){if(view!=='studio')stopPreview();for(const k of ['home','progress','studio'])$(k).hidden=k!==view}
 function changed(){dirty=true;$('save').textContent='Save edits •'}
 function clean(){dirty=false;$('save').textContent='Save edits'}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
@@ -113,7 +113,7 @@ $('upload').onsubmit=async e=>{
 async function save(){
  if(!dirty)return
  const r=await api('/'+id+'/save',{revision:project.revision,cues:project.cues,sections:project.sections})
- project.vocalEvents=r.vocalEvents;project.spotChecks=r.spotChecks;project.lyricReview=r.lyricReview;project.manualEdits=r.manualEdits;project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
+ project.sync=r.sync;project.vocalEvents=r.vocalEvents;project.spotChecks=r.spotChecks;project.lyricReview=r.lyricReview;project.manualEdits=r.manualEdits;project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
  if(tab===2)choose(tab)
 }
 function review(q){
@@ -128,10 +128,11 @@ function review(q){
    button.onclick=()=>{loop=false;$('loop').classList.remove('active');seek(time);player.play()}
    return button
  }
+ renderSync()
  const perf=project.performance
  const info=[]
  if(q.words)info.push((100*q.timed/q.words).toFixed(1)+'% timed')
- if(q.confidence!=null)info.push('Alignment confidence '+q.confidence+'/100 across '+q.scored+' lines')
+ if(!project.sync&&q.confidence!=null)info.push('Legacy alignment score '+q.confidence+'/100 across '+q.scored+' lines')
  if(perf){
    info.push(perf.task+' '+fmt(perf.seconds)+' · '+(perf.gpu||perf.device.toUpperCase()))
    if(perf.peakTorchMiB!=null)info.push(perf.peakTorchMiB+' MiB peak PyTorch')
@@ -144,7 +145,7 @@ function review(q){
    chip.textContent=item
    metrics.append(chip)
  }
- if(q.confidence!=null){
+ if(!project.sync&&q.confidence!=null){
    const help=document.createElement('small')
    help.textContent='Confidence estimates how closely timed lines match the speech model. It cannot verify exact lip sync.'
    metrics.append(help)
@@ -268,9 +269,20 @@ function review(q){
  }
 }
 $('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
-for(const action of ['repair','reference','undo','choices','guide','recheck','split'])$(action).onclick=async()=>{
+for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','fine'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
+ if(action==='sync'||action==='fine'){
+   if(dirty)return note('Save your timeline edits first.')
+   stopPreview()
+   if(action==='fine'){
+     if(!focusWord||!focusWord.phones.length||!$('fineTime').value)return note('Select a phoneme and its boundary.')
+     const edge=$('edge').value,time=Number($('fineTime').value)
+     if(time===focusWord.phones[phoneIndex][edge])return note('Change the time first.')
+     returnToWord={id,cue:focusWord.cue,index:focusWord.index,phoneIndex}
+     form.append('choices',JSON.stringify([{cue:focusWord.cue,index:focusWord.index,phone:phoneIndex,edge,time}]))
+   }
+ }
  if(action==='recheck'||action==='split'){
    if(dirty)return note('Save edits first, then review available checks.')
    if(action==='recheck'&&!confirm('Realign the saved TXT and regroup voices using existing audio? This replaces the last Undo snapshot.'))return
@@ -481,6 +493,156 @@ function chart(){
  })
  el.onclick=e=>seek((1500*e.offsetX/el.clientWidth-70)*T/1400)
 }
+const audition=new Audio()
+let focusWord=null,phoneIndex=0,stopAt=0,playRun=0,returnToWord=null
+function stopPreview(){playRun++;audition.pause()}
+player.addEventListener('play',stopPreview)
+async function preview(a,b){
+ if(!Number.isFinite(a)||!Number.isFinite(b)||a>=b)return note('Check the preview boundaries.')
+ player.pause();stopPreview()
+ const n=playRun
+ audition.currentTime=Math.max(0,a)
+ audition.playbackRate=Number($('speed').value)
+ stopAt=b
+ try{await audition.play()}catch(e){if(n===playRun)note('Playback unavailable. '+e.message);return}
+ function watch(){
+   if(n!==playRun)return
+   if(audition.currentTime>=stopAt||audition.ended)return stopPreview()
+   requestAnimationFrame(watch)
+ }
+ watch()
+}
+$('hearStop').onclick=stopPreview
+$('hearLine').onclick=()=>{const c=project.cues[focusWord.cue-1];preview(c.start-.35,c.end+.35)}
+$('hearWord').onclick=()=>preview(focusWord.start-.08,focusWord.end+.08)
+$('finePreview').onclick=()=>{
+ const ph=focusWord.phones[phoneIndex],t=Number($('fineTime').value)
+ preview($('edge').value==='start'?t:ph.start,$('edge').value==='end'?t:ph.end)
+}
+function renderSync(){
+ stopPreview()
+ const r=project.sync
+ const back=returnToWord;returnToWord=null
+ $('sync').disabled=!project.cues.some(c=>c.words?.length)
+ $('syncPanel').hidden=!r
+ $('syncHint').hidden=!!r
+ if(!r)return
+ audition.preload='none'
+ audition.src='/api/'+id+'/audio/'+r.source
+ const pct=v=>v==null?'—':v+'%'
+ $('syncStats').replaceChildren()
+ for(const [label,value,detail] of [
+  ['Lyric agreement',pct(r.lyricAgreement),r.lyricLines+' lines with speech readings'],
+  ['Timing stability',pct(r.timing),r.stable+' stable of '+r.compared+' words with two fits'],
+  ['Lip-sync readiness',pct(r.readiness),r.ready+' of '+r.total+' words passed all checks']]){
+    const el=document.createElement('div'),big=document.createElement('b'),sub=document.createElement('small')
+    big.textContent=value;sub.textContent=detail
+    el.append(label,big,sub);$('syncStats').append(el)
+ }
+ $('syncCaption').textContent='Review estimates only. Two fits can agree and still miss the singing. '+(r.total-r.compared)+' words lack a second fit. Checked '+r.source+' in '+r.seconds+'s. '+(r.reused?'Updated using saved fits. ':'')+r.warning
+ $('voicesCheck').replaceChildren()
+ for(const e of [...r.voiceSuggestions,...r.backing]){
+   const btn=document.createElement('button')
+   btn.textContent='▶ '+fmt(e.start)+' · '+(e.suggested?e.role+' sounds closer to '+e.suggested:'Possible overlapping voices')+' · '+project.cues[e.cue-1].text
+   btn.onclick=()=>preview(e.start,project.cues[e.cue-1].end)
+   $('voicesCheck').append(btn)
+ }
+ const count=r.words.filter(w=>w.review).length
+ $('syncFilter').options[0].textContent='Priority checks ('+count+')'
+ $('syncFilter').value=back?.id===id?'all':count?'priority':'all'
+ renderWords()
+ if(back?.id===id){
+   const idx=r.words.findIndex(w=>w.cue===back.cue&&w.index===back.index)
+   const btn=$('syncList').children[idx]
+   if(btn){btn.click();selectPhone(back.phoneIndex);btn.scrollIntoView({block:'nearest'})}
+ }
+}
+function renderWords(){
+ const mode=$('syncFilter').value
+ const rank=w=>w.flags.includes('Check nearby audio')?0:w.refits===0?1:w.refits===2?2:3
+ const size=w=>Math.max(Math.abs(w.startDeltaMs||0),Math.abs(w.endDeltaMs||0))
+ const list=project.sync.words.filter(w=>mode==='all'||(mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
+ if(mode==='priority')list.sort((a,b)=>rank(a)-rank(b)||size(b)-size(a))
+ $('syncList').replaceChildren()
+ $('syncDetail').hidden=!list.length
+ focusWord=null
+ if(!list.length)$('syncList').textContent='No words in this group.'
+ for(const w of list){
+   const b=document.createElement('button')
+   b.textContent=fmt(w.start)+' · '+w.text
+   b.onclick=()=>{
+     stopPreview()
+     $('syncList').querySelector('.active')?.classList.remove('active')
+     b.classList.add('active')
+     showWord(w)
+   }
+   $('syncList').append(b)
+ }
+ $('syncList').firstElementChild?.click()
+ $('syncList').scrollTop=0
+}
+$('syncFilter').onchange=renderWords
+function showWord(w){
+ focusWord=w
+ const c=project.cues[w.cue-1]
+ $('syncPhrase').textContent=c.text
+ const shift=v=>v==null?'—':(v>0?'+':'')+v+' ms'
+ $('syncReason').textContent=[w.delivery,w.flags.join(', ')||'Passed checks',w.refits+' fits','Start '+shift(w.startDeltaMs),'End '+shift(w.endDeltaMs)].join(' · ')
+ $('phoneStrip').replaceChildren()
+ const locked=!w.phones.length||c.reviewed||project.transcript==='Reviewed'
+ $('fineTools').hidden=$('fineHelp').hidden=!!locked
+ $('phoneInfo').textContent='No phoneme data';$('syncWave').hidden=!w.phones.length
+ w.phones.forEach((ph,k)=>{
+   const b=document.createElement('button')
+   b.textContent=ph.phone
+   b.style.flexGrow=String(ph.end-ph.start)
+   b.onclick=()=>{selectPhone(k);preview(ph.start-.04,ph.end+.04)}
+   $('phoneStrip').append(b)
+ })
+ if(w.phones.length)selectPhone(0)
+}
+function selectPhone(k){
+ phoneIndex=k
+ const ph=focusWord.phones[k]
+ Array.from($('phoneStrip').children).forEach((b,i)=>b.classList.toggle('active',i===k))
+ $('phoneInfo').textContent=ph.phone+' · '+ph.start.toFixed(3)+'–'+ph.end.toFixed(3)+' s · support '+(ph.support==null?'unverified':ph.support+'/100')+' · '+ph.voicedPct+'% voiced · '+ph.refits+' fits'
+ $('fineTime').value=ph[$('edge').value].toFixed(3)
+ drawSyncWave()
+}
+function waveRange(){
+ return [Math.max(0,focusWord.start-.18),Math.min(project.duration,focusWord.end+.18)]
+}
+function drawSyncWave(){
+ const wave=$('syncWave'),g=wave.getContext('2d'),[a,b]=waveRange()
+ const x=t=>(t-a)/(b-a)*wave.width
+ const levels=project.sync.envelope||[]
+ g.clearRect(0,0,wave.width,wave.height)
+ const current=focusWord.phones[phoneIndex]
+ g.fillStyle='#245759'
+ g.fillRect(x(current.start),0,x(current.end)-x(current.start),170)
+ for(let i=Math.floor(a*100);i<Math.ceil(b*100);i++){
+   const height=Math.max(1,Math.min(72,((levels[i]??-90)+65)*1.3))
+   g.fillStyle=i/100>=focusWord.start&&i/100<focusWord.end?'#84d7bb':'#69898a'
+   g.fillRect(x(i/100),85-height,Math.max(1,x(a+.01)-1.5),height*2)
+ }
+ g.fillStyle='#d4ebe6'
+ for(const ph of focusWord.phones){
+   g.fillRect(x(ph.start),0,1.8,170)
+   g.fillRect(x(ph.end),0,1.8,170)
+ }
+ g.fillStyle='#ff9557'
+ g.fillRect(x(Number($('fineTime').value))-3,0,6,170)
+}
+$('syncWave').onclick=e=>{
+ if($('fineTools').hidden)return
+ const [a,b]=waveRange()
+ $('fineTime').value=(a+(b-a)*e.offsetX/e.currentTarget.clientWidth).toFixed(3)
+ drawSyncWave()
+}
+$('fineTime').oninput=drawSyncWave
+
+$('edge').onchange=()=>selectPhone(phoneIndex)
+
 async function boot(){
  let s=await api();library(s);if(!s.gpu)$('model').value='base.en';else $('model').value='turbo';syncChecks()
  if(s.job.busy)await monitor()

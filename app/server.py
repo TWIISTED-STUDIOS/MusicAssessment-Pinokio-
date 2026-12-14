@@ -13,6 +13,7 @@ from consensus import apply_choices,guide,lyric_lines
 from validation import validate_export
 from vocal_checks import prepare,accept_repeats
 from performance import Run
+from sync_check import verify,fine_edit
 
 def clear_reviews(p):
     for key in ('omittedMetadata','vocalEvents','spotChecks'):
@@ -157,6 +158,7 @@ def save(pid:str,changes:dict):
     try:
         p=read(d)
         if changes.get('revision')!=p['revision']:raise HTTPException(409,'Newer edits exist. Reload the project.')
+        originalCues=json.dumps(p['cues'])
         old={(c['start'],c['end'],c['text']):c for c in p['cues']}
         for name in ['cues','sections']:
             out=[]
@@ -177,11 +179,13 @@ def save(pid:str,changes:dict):
         if p.get('directLyrics') and set(old)!={(c['start'],c['end'],c['text']) for c in p['cues']}:
             p['vocalEvents']=[];p['spotChecks']=[]
             p['directLyrics']=[c['text'] for c in p['cues']]
+        if json.dumps(p['cues'])!=originalCues:p.pop('sync',None)
         audit(p);p['revision']+=1;write_json(d/'project.json',p)
-        return dict(vocalEvents=p.get('vocalEvents',[]),spotChecks=p.get('spotChecks',[]),revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'],lyricReview=p.get('lyricReview',[]),manualEdits=p.get('manualEdits',False))
+        return dict(sync=p.get("sync"),vocalEvents=p.get('vocalEvents',[]),spotChecks=p.get('spotChecks',[]),revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'],lyricReview=p.get('lyricReview',[]),manualEdits=p.get('manualEdits',False))
     finally:lock.release()
 
-def revise(d,p):
+def revise(d,p,restore=False):
+    if not restore:p.pop('sync',None)
     p['revision']=read(d)['revision']+1
     audit(p)
     write_json(d/'before.json',read(d))
@@ -208,7 +212,15 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
     def task(progress):
         p=read(d)
         if revision!=p['revision']:raise ValueError('Reload the latest project before repairing.')
-        if action=='undo':
+        if action=='sync':
+            verify(d,p,progress)
+            p['revision']+=1
+            write_json(d/'project.json',p)
+            return
+        if action=='fine':
+            progress('Checking the new boundary against saved fits')
+            fine_edit(d,p,json.loads(choices))
+        elif action=='undo':
             p=json.loads((d/'before.json').read_text('utf8'))
         elif action=='recheck':
             if not p.get('directLyrics') or p.get('manualEdits'):
@@ -275,7 +287,7 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
                 align_words(d,p,progress)
             else:enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         else:raise ValueError('Select the reviewed report ZIP first.')
-        revise(d,p)
+        revise(d,p,restore=action in ('undo','fine'))
     measure=('cuda' if gpu and read(d)['device']=='cuda' else 'cpu','Direct TXT recheck') if action=='recheck' else None
     return begin(d,task,measure)
 

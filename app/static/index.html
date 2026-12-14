@@ -2,9 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soundmark 6.2 · Pinokio</title>
+<title>Soundmark 6.3 · Pinokio</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.2</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.3</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
 <main>
 <div id="alert" hidden role="alert"></div>
 <section id="home">
@@ -43,6 +43,30 @@
 <div class="panel review">
 <div class="between wrap"><strong id="summary"></strong><div class="actions"><button id="undo" hidden>Undo last pass</button><button id="repair">Repair English</button></div></div>
 <div id="metrics"></div>
+<div class="between wrap"><strong>Lip sync</strong><button id="sync">Check lip sync</button></div>
+<small id="syncHint">Compare saved boundaries with two local fits. Keeps your lyrics, edits and Undo snapshot.</small>
+<section id="syncPanel" hidden>
+<div id="syncStats"></div>
+<small id="syncCaption"></small>
+<details id="syncReview"><summary>Listen and adjust timing</summary>
+<div class="syncGrid">
+<div><select id="syncFilter" aria-label="Filter word checks"><option value="priority">Priority checks</option><option value="edges">Early or late</option><option value="uncertain">Inconclusive checks</option><option value="partial">Fewer than two fits</option><option value="delivery">Held vowels and rapid lines</option><option value="all">All words</option></select>
+<div id="syncList"></div></div>
+<div id="syncDetail">
+<b id="syncPhrase"></b><p id="syncReason"></p>
+<div class="actions"><button id="hearLine">▶ Line</button><button id="hearWord">▶ Word</button><button id="hearStop">Stop</button>
+<select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value=".75" selected>0.75×</option><option value=".5">0.5×</option></select></div>
+<canvas id="syncWave" width="1400" height="170" aria-label="Audio energy and phoneme edges"></canvas>
+<small>Click the energy display to preview a new edge. Orange marks your selection. Positive offsets mean the model placed the edge later.</small>
+<div id="phoneStrip"></div><div id="phoneInfo"></div>
+<div id="fineTools" class="actions">
+<select id="edge" aria-label="Phoneme edge"><option value="start">Start</option><option value="end">End</option></select>
+<input type="number" id="fineTime" step="0.01" min="0" aria-label="Boundary in seconds">
+<button id="finePreview">▶ Preview</button><button id="fine" class="primary">Save boundary</button></div>
+<small id="fineHelp">Times are in seconds. A shared edge moves on both sides. Saving replaces the Undo snapshot. Scores refresh from the saved fits when available.</small>
+</div></div>
+<div id="voicesCheck"></div>
+</details></section>
 <div id="directReview" hidden>
 <div class="between wrap"><b>Direct TXT review</b><button id="recheck">Recheck direct TXT</button></div>
 <p id="removed" hidden></p>
