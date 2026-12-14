@@ -3,7 +3,7 @@ import json,re
 from collections import defaultdict,Counter
 from difflib import SequenceMatcher
 from timing import tokens
-from pipeline import sf,sig,MODELS,write_json
+from pipeline import sf,sig,MODELS,write_json,whisper_pass
 
 def passes(folder,device,progress):
     import whisper,torch,gc
@@ -21,7 +21,7 @@ def passes(folder,device,progress):
         audio=sig.resample_poly(sf.read(folder/(source+'.wav'),dtype='float32')[0].mean(1),1,3)
         model=whisper.load_model(name,device=device,download_root=str(MODELS))
         try:
-            data=model.transcribe(audio,language='en',fp16=device=='cuda',temperature=0.,
+            data=whisper_pass(model,audio,progress,'Cross-check · '+key,language='en',fp16=device=='cuda',temperature=0.,
                                   condition_on_previous_text=False,word_timestamps=True)
             rows=[]
             for s in data['segments']:

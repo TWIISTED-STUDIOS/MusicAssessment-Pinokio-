@@ -69,7 +69,9 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
-        if p.get('lyricMatch'):
+        if p.get('directLyrics'):
+            z.writestr('ReferenceLyrics.txt','\n'.join(p['directLyrics'])+'\n')
+        elif p.get('lyricMatch'):
             info=p['lyricMatch']
             dump('ReferenceComparison',info)
             table('LyricDifferences',['start','kind','heard','reference','context'],info['changes'])

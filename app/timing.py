@@ -44,6 +44,25 @@ def anchors(scores,labels,start,end,words):
         result.append(dict(text=text,start=round(a,3),end=round(b,3),method='Wav2Vec2 CTC'))
     return result
 
+def direct_cues(lines,scores,labels,duration):
+    """Follow the entire lyric sequence, so repeated choruses stay in order."""
+    parts=[tokens(line) for line in lines]
+    target=[word for part in parts for word in part]
+    if not target or not all(parts):raise ValueError('Include English lyrics on each line.')
+    if len(scores)*(sum(map(len,target))+len(target))>180_000_000:
+        raise ValueError('Track too long for direct alignment. Use Compare with Whisper or timed lyrics.')
+    words=anchors(scores,labels,0,duration,target)
+    if len(words)!=len(target):raise ValueError('Cannot place this many lyrics in the recording. Check repeats and length.')
+    cues=[]
+    pos=0
+    for line,part in zip(lines,parts):
+        ws=words[pos:pos+len(part)]
+        pos+=len(part)
+        a,b=ws[0]['start'],ws[-1]['end']
+        cues.append(dict(start=a,end=b,words=ws,text=line,role='Unassigned',
+                         alignment='Wav2Vec2 CTC',text_review=b-a>20 or any(w['end']-w['start']>2 for w in ws)))
+    return cues
+
 def locate(p,scores,labels,adjust):
     cues=p['cues']
     blocks=[]

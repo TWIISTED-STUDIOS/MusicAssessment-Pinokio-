@@ -1,3 +1,4 @@
+import time
 import sys,threading,traceback,uuid,socket
 from fastapi import FastAPI,File,UploadFile,Form,HTTPException,Request
 from fastapi.responses import FileResponse
@@ -13,12 +14,13 @@ from validation import validate_export
 
 def match_sheet(d,p,text,device,progress):
     progress('Matching reference lyrics to the transcript')
+    p.pop('directLyrics',None)
     guide(p,text)
     enhance(d,p,device,progress)
     validate_export(p)
 
 
-torch.set_num_threads(min(10,os.cpu_count() or 2))
+torch.set_num_threads(min(10,torch.get_num_threads(),os.cpu_count() or 2))
 projects=DATA/'projects'
 projects.mkdir(exist_ok=True,parents=True)
 api=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
@@ -43,10 +45,13 @@ def read(d):
 
 def begin(d,task):
     if not lock.acquire(False):raise HTTPException(409,'Another job is running')
-    state.clear();state.update(busy=True,id=d.name,stage='Starting')
+    state.clear();state.update(busy=True,id=d.name,stage='Starting',started=time.monotonic())
+    def report(message):
+        state.update(stage=message,updated=time.monotonic())
+        print(message,flush=True)
     def work():
         try:
-            task(lambda s:state.update(stage=s))
+            task(report)
             state.update(stage='Ready')
         except Exception as e:
             (d/'error.log').write_text(traceback.format_exc(),encoding='utf8')
@@ -61,22 +66,28 @@ def status():
     items=[]
     for f in projects.glob('*/project.json'):
         items.append(dict(id=f.parent.name,title=(f.parent/'title.txt').read_text('utf8'),modified=f.stat().st_mtime))
-    return dict(gpu=gpu,projects=sorted(items,key=lambda p:-p['modified']),job=state.copy())
+    job=state.copy()
+    if job.get('busy'):
+        now=time.monotonic()
+        job.update(elapsed=int(now-job['started']),quiet=int(now-job.get('updated',job['started'])))
+    return dict(gpu=gpu,projects=sorted(items,key=lambda p:-p['modified']),job=job)
 
 @api.post('/api/import')
-def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False),deep:bool=Form(False)):
+def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False),deep:bool=Form(False),direct:bool=Form(False)):
     if model not in ['base.en','small.en','turbo','large-v3','off'] or meter not in [0,3,4] or not 0<=voices<=6:raise HTTPException(400,'Invalid analysis choices')
     if file.size and file.size>1024**3:raise HTTPException(413,'Audio exceeds 1 GB')
     if lock.locked():raise HTTPException(409,'Wait for your current task')
     sheet=None
     if subtitle and subtitle.filename and subtitle.filename.lower().endswith('.txt'):
-        if model=='off':raise HTTPException(400,'Choose a transcription model to match untimed lyrics.')
+        if model=='off' and not direct:raise HTTPException(400,'Choose a transcription model to match untimed lyrics.')
         try:
             sheet=subtitle.file.read(400001).decode('utf-8-sig')
             lyric_lines(sheet)
         except UnicodeError:raise HTTPException(400,'Save the lyrics as UTF-8 text.')
         except ValueError as e:raise HTTPException(400,str(e))
         english=True
+    if direct and not sheet:raise HTTPException(400,'Direct alignment needs a plain English TXT file.')
+    if direct:model,deep='off',False
     d=projects/uuid.uuid4().hex[:12];d.mkdir()
     title=Path(file.filename or 'Track').stem[:160]
     (d/'title.txt').write_text(title,encoding='utf8')
@@ -87,14 +98,18 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
         (d/'captions.txt').write_text(text,encoding='utf8')
     with (d/'source').open('wb') as f:shutil.copyfileobj(file.file,f)
     def task(progress):
-        result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress)
+        result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress,fast=english and not sheet and not deep)
         result.update(version=6,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
-        if english and (model!='off' or result['cues']):
+        if direct:
+            result.update(fresh=True,transcript='Imported')
+            enhance(d,result,result['device'],progress,direct=lyric_lines(sheet))
+            validate_export(result)
+        elif english and (model!='off' or result['cues']):
             result['fresh']=True
             enhance(d,result,result['device'],progress)
         else:audit(result)
         write_json(d/'project.json',result)
-        if sheet:
+        if sheet and not direct:
             try:
                 candidate=read(d)
                 match_sheet(d,candidate,sheet,result['device'],progress)
@@ -187,6 +202,7 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             match_sheet(d,p,lyrics_text,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data and filename.lower().endswith(('.vtt','.srt')):
             if len(data)>2000000:raise ValueError('Timed lyrics must be under 2 MB')
+            p.pop('directLyrics',None)
             p.pop('lyricMatch',None)
             cues=captions(data.decode('utf-8-sig'))
             if max(c['end'] for c in cues)>p['duration']:raise ValueError('Captions extend beyond the end of this audio')
@@ -196,6 +212,7 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data:
             progress('Checking reviewed report against track')
+            p.pop('directLyrics',None)
             p.pop('lyricMatch',None)
             apply_report(p,io.BytesIO(data))
             p.update(lyricReview=[],suppressed=[])

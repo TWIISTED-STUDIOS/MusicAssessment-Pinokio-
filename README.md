@@ -14,10 +14,17 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Align English** to fill missing timings while keeping your lyrics, audio and stems. Use **Repair English** for transcript review on automatic projects.
 
-## Version 6 reference lyrics
+## Version 6.1 speed options
+
+- With finished English lyrics, select **New track**, add the recording and TXT, and use **Direct alignment · skip Whisper**. Soundmark follows the supplied words in order through the audio using Wav2Vec2, then estimates phonemes and voice groups. Full mode still separates all four stems. The original lyric lines are in ReferenceLyrics.txt. This path skips transcription and its comparison and undo snapshot. Incorrect lyrics, missing repeats or an unrelated sheet can still produce plausible timestamps. Listen before relying on the results.
+- To compare two readings, choose **Compare with Whisper**. The workflow below applies to that mode. Full mix and vocal cross-checks are optional and take extra time.
+- Without a TXT, Whisper Turbo is the GPU default. English verification with cross-checks off leaves primary word timing to Wav2Vec2 and PocketSphinx. Other workflows, including gap recovery, can still use Whisper word timestamps. A Triton fallback warning indicates slower timing routines and does not establish that the whole run switched to CPU.
+- The progress screen reports elapsed time and time since the last processing update. Decoder steps are model calls within a pass. They can restart on retries. Wav2Vec2 reports audio blocks. Neither is a percentage of the whole job.
+
+## Reference lyrics with Whisper
 
 1. Choose **New track**, add the recording, then select a UTF-8 plain text file under **Reference lyrics**. For English songs, use one phrase per line in performance order. Write every chorus in full. Standalone headings such as `[Verse]` are skipped. Spell out numbers. SRT and VTT still use the supplied timestamps.
-2. Choose **Analyse track**. TXT keeps transcription enabled. Soundmark transcribes first, saves the automatic pass and then aligns the reference to the same audio. Unchanged phrases can retain existing word and phoneme times. **Undo last pass** switches back until another pass replaces that snapshot.
+2. Select **Compare with Whisper** for TXT, then **Analyse track**. Soundmark transcribes first, saves the automatic pass and then aligns the reference to the same audio. Unchanged phrases can retain existing word and phoneme times. **Undo last pass** switches back until another pass replaces that snapshot.
 3. Open the differences in **Reference lyrics** and play any row. The comparison uses the transcript just before the reference was applied. It stays fixed after edits. Text similarity counts twice the number of ordered matching words divided by the combined word count, ignoring case and punctuation. It measures agreement between texts. Word timing and phoneme coverage measure how much of the current timeline has data. Neither score establishes singing accuracy or lip sync.
 4. If the texts are too different or a line cannot be located, the automatic project stays available. Check for missing repeats or incorrect line breaks, then use **Import reviewed ZIP or lyrics** to try the TXT again. Check performer labels and passages where only one version has words.
 
@@ -61,7 +68,7 @@ Use **Repair English** on a full automatic project for the entire pass. **Align 
 
 ## First session
 
-- Choose a song of 2 seconds to 15 minutes. Use **Full**, **Large v3** on a 24 GB RTX GPU or **Whisper Turbo**, two voice groups and four beats per bar for a typical duet. Choose **Quick** for a mix-only pass. Import UTF-8 VTT or SRT to use your own words and times instead of Whisper. Large v3 downloads on first use. Disable English verification for other languages.
+- Choose a song of 2 seconds to 15 minutes. Use **Full**, **Whisper Turbo** for automatic transcription, two voice groups and four beats per bar for a typical duet. Choose **Quick** for a mix-only pass. Import UTF-8 VTT or SRT to use your own words and times instead of Whisper. Large v3 downloads on first use. Disable English verification for other languages.
 - Click a track label to solo it. Click the waveform to seek. Space toggles playback and the arrow keys move by 100 ms, or one second with Shift. Zoom in before dragging cue edges.
 - Audition a lyric, adjust times and performer labels, then **Save edits**. Editing timing or text clears stale word and phone positions for that cue. **Align English** reruns PocketSphinx alignment. Review the results against the sound.
 - **Export ZIP** writes the archive locally even when the embedded browser blocks downloads. Stop the app or use its menu and open **Projects & exports**. Each project folder contains its own ZIP. Analysis + WAVs includes the decoded stereo mix and any separated stems. Re-exporting replaces that project's previous ZIP of the same type.

@@ -2,11 +2,11 @@
 import itertools, sys, gc, subprocess, json, re
 from difflib import SequenceMatcher
 from validation import inspect_cue
-from timing import clean, locate, tokens
+from timing import clean, locate, tokens, direct_cues
 from consensus import reconcile
 from arrangement import suggestions, arrange
 import numpy as np
-from pipeline import ROOT, MODELS, weight, write_json, sig, sf, voices, speaker_encoder
+from pipeline import whisper_pass,ROOT, MODELS, weight, write_json, sig, sf, voices, speaker_encoder
 
 def activity(p):
     levels=np.array(p['tracks'].get('vocals',{}).get('levels',[]))
@@ -79,6 +79,7 @@ def evidence(y,device,progress):
     result=[]
     with torch.inference_mode():
         for s in range(0,len(y),14*16000):
+            progress(f'Listening with Wav2Vec2 · {device.upper()} · block {s//224000+1} of {(len(y)+223999)//224000}')
             start=max(0,s-32000)
             x=torch.from_numpy(y[start:s+256000])[None].to(device)
             logits=model(x)[0][0]
@@ -155,7 +156,7 @@ def recover(folder,p,y,device,decode,progress):
             for key,source,audio in [('small.en','mix',mix),('small.en','vocals',y),('base.en','mix',mix),('base.en','vocals',y)]:
                 model=models[key]
                 piece=audio[round(offset*16000):round(end*16000)]
-                result=model.transcribe(piece,language='en',word_timestamps=True,fp16=device=='cuda',
+                result=whisper_pass(model,piece,progress,f'Checking {start:.1f}s · {key} / {source}',language='en',word_timestamps=True,fp16=device=='cuda',
                                         temperature=0.,condition_on_previous_text=False,no_speech_threshold=None)
                 rows=[]
                 for seg in result['segments']:
@@ -234,7 +235,7 @@ def align(folder,p,progress):
     p['version']=6
     audit(p)
 
-def enhance(folder,p,device,progress):
+def enhance(folder,p,device,progress,direct=None):
     import torch
     progress('Checking vocal coverage')
     stem='vocals' in p['tracks']
@@ -252,6 +253,11 @@ def enhance(folder,p,device,progress):
             gc.collect()
             if torch.cuda.is_available():torch.cuda.empty_cache()
     decode=run(lambda where:evidence(small,where,progress))
+    if direct:
+        if not decode:raise RuntimeError('English audio alignment failed. '+str(p['errors'][-1:]))
+        progress('Matching reference words directly to the audio')
+        p['cues']=direct_cues(direct,decode.scores,decode.labels,p['duration'])
+        p['directLyrics']=direct
     if auto and stem and not stable and not p.get('manualEdits'):
         run(lambda where:recover(folder,p,small,where,decode,progress))
         trim(p)
@@ -259,15 +265,19 @@ def enhance(folder,p,device,progress):
     cues=p['cues']
     if decode and not stable:
         progress('Locating words using independent English alignment')
-        try:locate(p,decode.scores,decode.labels,auto and stem and not p.get('manualEdits'))
+        try:
+            if not direct:locate(p,decode.scores,decode.labels,auto and stem and not p.get('manualEdits'))
         except Exception as exc:p['errors'].append('CTC alignment · '+str(exc)[:180])
         for c in cues:
             alt=decode(c['start'],c['end'])
             c.update(acousticText=alt,agreement=agreement(c['text'],alt))
-    if stem and cues and not p.get('manualEdits') and (p.get('fresh') or any(c['role']=='Unassigned' for c in cues)):
+    if direct:
+        if not any(c['agreement']>=.32 for c in cues):
+            p['errors'].append('Weak audio match throughout. Verify the lyric sheet and check timing before using this export.')
+    if (stem or direct) and cues and not p.get('manualEdits') and (p.get('fresh') or any(c['role']=='Unassigned' for c in cues)):
         progress('Comparing voices on repaired cues')
         count=p.get('voiceCount',len({c['role'] for c in cues if c['role'].startswith('Voice ')}))
-        enc=run(lambda _:speaker_encoder(progress)) if count>1 else None
+        enc=run(lambda _:speaker_encoder(progress)) if count>1 and stem else None
         old=[c['role'] for c in cues]
         pitch=run(lambda _:voices(y,cues,count,enc))
         if pitch is not None:

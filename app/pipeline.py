@@ -82,7 +82,19 @@ def pulse(mono,device,progress):
     b,d=Audio2Beats(str(path),device=device)(mono,SR)
     return [round(float(t),3) for t in b if 0<=t<len(mono)/SR],[round(float(t),3) for t in d if 0<=t<len(mono)/SR]
 
-def transcribe(folder,model_name,device,progress):
+def whisper_pass(model,audio,progress,label,**options):
+    # Count actual decoder work without splitting phrases or patching Whisper.
+    count=0
+    def tick(module,args,output):
+        nonlocal count
+        count+=1
+        if count==1 or count%25==0:
+            progress(f'{label} · {str(model.device).upper()} · decoder step {count}')
+    hook=model.decoder.register_forward_hook(tick)
+    try:return model.transcribe(audio,**options)
+    finally:hook.remove()
+
+def transcribe(folder,model_name,device,progress,fast=False):
     import whisper
     progress('Loading Whisper '+model_name+' · first use downloads weights')
     MODELS.mkdir(parents=True,exist_ok=True)
@@ -90,12 +102,13 @@ def transcribe(folder,model_name,device,progress):
     path=folder/'vocals.wav'
     audio=sf.read(path if path.exists() else folder/'mix.wav',dtype='float32')[0].mean(1)
     progress('Transcribing lyrics and estimating word times')
-    opts=dict(word_timestamps=True,condition_on_previous_text=False,fp16=device=='cuda',
-              verbose=False,temperature=0.0,language='en' if model_name.endswith('.en') else None)
+    opts=dict(word_timestamps=not fast,condition_on_previous_text=False,fp16=device=='cuda',
+              verbose=False,temperature=0.0,language='en' if fast or model_name.endswith('.en') else None)
     def suspect(s):
         return s['end']-s['start']>14 or s.get('compression_ratio',0)>3.2 or len(s['text'])>175
     def run(y,start=0,retry=True):
-        result=model.transcribe(y,**opts)
+        label='Transcribing' if retry else f'Rechecking {start:.1f}s'
+        result=whisper_pass(model,y,progress,label+' · '+model_name,**opts)
         cues=[]
         for seg in result['segments']:
             a=round(start+seg['start'],3);b=round(start+seg['end'],3)
@@ -273,7 +286,7 @@ def speaker_encoder(progress):
         return vec/max(np.linalg.norm(vec),1e-8)
     return encode
 
-def analyse(folder,title,full,model,device,count,meter,progress):
+def analyse(folder,title,full,model,device,count,meter,progress,fast=False):
     import torch
     progress('Decoding audio')
     x=decode(folder)
@@ -319,7 +332,7 @@ def analyse(folder,title,full,model,device,count,meter,progress):
     cues=[]
     if sub.exists():cues=captions(sub.read_text('utf-8-sig'))
     elif model!='off':
-        cues=attempt(lambda d:transcribe(folder,model,d,progress),[])
+        cues=attempt(lambda d:transcribe(folder,model,d,progress,fast),[])
         release()
     cues=[c for c in cues if 0<=c['start']<min(c['end'],duration)]
     for c in cues:c['end']=min(c['end'],duration)

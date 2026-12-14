@@ -45,6 +45,7 @@ async function monitor(){
   while(true){
    let s=await api(),j=s.job
    $('stage').textContent=j.stage||'Preparing…'
+   $('elapsed').textContent=j.busy?fmt(j.elapsed||0)+' elapsed · '+(j.quiet||0)+'s since last processing update'+(j.quiet>=120?' · Check the Pinokio terminal for details.':''):''
    if(!j.busy){
      library(s)
      if(j.error)throw Error(j.error+' · Details in data/projects/'+j.id+'/error.log')
@@ -85,19 +86,24 @@ $('file').onchange=()=>$('chosen').textContent=$('file').files[0]?.name||'Drop a
 function syncChecks(){
  const supplied=$('subtitle').files[0]
  const plain=!!supplied&&supplied.name.toLowerCase().endsWith('.txt')
- $('model').disabled=!!supplied&&!plain
+ $('directChoice').hidden=!plain
+ $('direct').disabled=!plain
+ const direct=plain&&$('direct').value==='true'
+ $('model').disabled=!!supplied&&(!plain||direct)
+ $('model').parentElement.hidden=direct
+ $('deep').parentElement.hidden=direct
  $('model').querySelector('[value="off"]').disabled=plain
  if(plain){
    if($('model').value==='off')$('model').value='turbo'
    $('english').checked=true
  }
  $('english').disabled=plain
- $('hint').textContent=plain?'Soundmark will transcribe first, then match your lyrics to the audio. Undo restores the transcript.':
+ $('hint').textContent=direct?'Align your TXT directly to the recording. No Whisper passes or automatic transcript backup.':plain?'Soundmark will transcribe first, then match your lyrics to the audio. Undo restores the transcript.':
    supplied?'Timed lyrics replace automatic transcription.':'Your audio stays local. Large v3 downloads on first use.'
  $('deep').disabled=!$('english').checked||$('mode').value!=='full'||$('model').value==='off'||$('model').disabled
  $('deepHint').hidden=$('deep').disabled||!$('deep').checked
 }
-for(const key of ['english','mode','model','subtitle','deep'])$(key).addEventListener('change',syncChecks)
+for(const key of ['english','mode','model','subtitle','deep','direct'])$(key).addEventListener('change',syncChecks)
 $('upload').onsubmit=async e=>{
  e.preventDefault();if(busy)return
  $('alert').hidden=true;$('stage').textContent='Importing…';show('progress')
@@ -122,6 +128,7 @@ function review(q){
    return button
  }
  const match=project.lyricMatch
+ if(project.directLyrics)$('summary').textContent='Direct TXT · '+$('summary').textContent
  $('matchPanel').hidden=!match
  $('matchRows').replaceChildren()
  if(match){
@@ -407,7 +414,7 @@ function chart(){
  el.onclick=e=>seek((1500*e.offsetX/el.clientWidth-70)*T/1400)
 }
 async function boot(){
- let s=await api();library(s);if(!s.gpu)$('model').value='base.en';else if(/RTX (3090|4090|5090)/i.test(s.gpu))$('model').value='large-v3'
+ let s=await api();library(s);if(!s.gpu)$('model').value='base.en';else $('model').value='turbo';syncChecks()
  if(s.job.busy)await monitor()
  else if(s.projects.length)await openProject(s.projects[0].id)
 }
