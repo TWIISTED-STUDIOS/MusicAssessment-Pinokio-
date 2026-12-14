@@ -16,3 +16,13 @@ main{width:92%;max-width:1520px;margin:30px auto}#home{max-width:1120px;margin:5
 #proposals>div{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
 #proposals strong{color:var(--green)}#proposals label{cursor:pointer}#proposals input{accent-color:var(--green)}
 @media(max-width:680px){#proposals>div{grid-template-columns:auto 1fr}#proposals label{grid-column:2}}
+
+#matchPanel h2{margin:0}
+#matchInfo{font-size:14px;color:var(--dim);margin:8px 0}
+#matchRows{max-height:290px;overflow:auto;margin:10px 0}
+.matchRow{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:6px 16px;border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.matchRow>small{grid-column:2/4}
+.matchRow div small{display:block;margin-bottom:4px}
+.matchRow mark{color:#80391c;background:#ffede4;padding:1px 3px;border-radius:3px}
+.matchRow div:nth-child(3) mark{color:#095b4b;background:#d8f3eb}
+@media(max-width:560px){.matchRow{grid-template-columns:auto 1fr}.matchRow div:nth-child(3),.matchRow>small{grid-column:2}}

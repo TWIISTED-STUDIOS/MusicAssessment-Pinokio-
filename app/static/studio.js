@@ -82,9 +82,19 @@ $('library').onchange=()=>{if(!busy&&$('library').value&&canLeave())openProject(
 $('new').onclick=()=>{if(busy||!canLeave())return;player.pause();$('alert').hidden=true;show('home')}
 $('back').onclick=()=>{show('studio');draw()}
 $('file').onchange=()=>$('chosen').textContent=$('file').files[0]?.name||'Drop audio or browse'
-$('subtitle').onchange=()=>{$('model').disabled=!!$('subtitle').files.length;$('hint').textContent=$('model').disabled?'Timed lyrics replace automatic transcription.':'Your audio stays local. Large v3 downloads on first use.'}
 function syncChecks(){
- $('deep').disabled=!$('english').checked||$('mode').value!=='full'||$('model').value==='off'||!!$('subtitle').files.length
+ const supplied=$('subtitle').files[0]
+ const plain=!!supplied&&supplied.name.toLowerCase().endsWith('.txt')
+ $('model').disabled=!!supplied&&!plain
+ $('model').querySelector('[value="off"]').disabled=plain
+ if(plain){
+   if($('model').value==='off')$('model').value='turbo'
+   $('english').checked=true
+ }
+ $('english').disabled=plain
+ $('hint').textContent=plain?'Soundmark will transcribe first, then match your lyrics to the audio. Undo restores the transcript.':
+   supplied?'Timed lyrics replace automatic transcription.':'Your audio stays local. Large v3 downloads on first use.'
+ $('deep').disabled=!$('english').checked||$('mode').value!=='full'||$('model').value==='off'||$('model').disabled
  $('deepHint').hidden=$('deep').disabled||!$('deep').checked
 }
 for(const key of ['english','mode','model','subtitle','deep'])$(key).addEventListener('change',syncChecks)
@@ -110,6 +120,32 @@ function review(q){
    button.textContent='▶ '+fmt(time)
    button.onclick=()=>{loop=false;$('loop').classList.remove('active');seek(time);player.play()}
    return button
+ }
+ const match=project.lyricMatch
+ $('matchPanel').hidden=!match
+ $('matchRows').replaceChildren()
+ if(match){
+   const pct=n=>q.words?(100*n/q.words).toFixed(1)+'%':'—'
+   $('matchScore').textContent=match.percent+'% text similarity · '+pct(q.timed)+' words timed · '+pct(q.covered)+' with phonemes'
+   $('matchInfo').textContent=match.matched+' shared words in order · '+match.detected+' in transcript · '+match.total+' in reference · '+match.retained+' timings retained'
+   $('matchCount').textContent=match.changes.length?match.changes.length+' differences to listen to':'No wording differences'
+   $('matchDetails').open=!!match.changes.length
+   for(const diff of match.changes){
+     const row=document.createElement('div')
+     row.className='matchRow'
+     row.append(listen(diff.start))
+     for(const [label,value] of [['Transcript',diff.heard],['Reference',diff.reference]]){
+       const cell=document.createElement('div'),title=document.createElement('small'),word=document.createElement('mark')
+       title.textContent=label
+       word.textContent=value||'—'
+       cell.append(title,word)
+       row.append(cell)
+     }
+     const context=document.createElement('small')
+     context.textContent=diff.kind+' · '+diff.context
+     row.append(context)
+     $('matchRows').append(row)
+   }
  }
  const options=project.lyricReview||[]
  const applied=options.filter(r=>r.applied).length

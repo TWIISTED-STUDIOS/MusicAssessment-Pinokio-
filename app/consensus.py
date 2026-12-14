@@ -216,9 +216,17 @@ def reconcile(folder,p,device,decode,progress):
     apply_choices(p,{row['index'] for row in p['lyricReview'] if row['automatic']},automatic=True)
     p['lyricsChecked']=True
 
+def lyric_lines(text):
+    if len(text)>100000 or '\x00' in text or '-->' in text:
+        raise ValueError('Use plain UTF-8 lyrics without timestamps, up to 100,000 characters.')
+    lines=[s.strip() for s in text.splitlines() if tokens(s) and not re.fullmatch(r'\s*\[.*\]\s*',s)]
+    if not 3<=sum(len(tokens(s)) for s in lines)<=5000 or len(lines)>1200:
+        raise ValueError('Use 3 to 5,000 English words in performance order, including repeats.')
+    return lines
+
 def guide(p,text):
     """Map each lyric line to matching words, refusing unsupported or ambiguous gaps."""
-    lines=[line.strip() for line in text.splitlines() if tokens(line) and not re.fullmatch(r'\s*\[.*\]\s*',line)]
+    lines=lyric_lines(text)
     src=stream(p['cues'])
     target=[word for line in lines for word in tokens(line)]
     if not src or not 3<=len(target)<=5000 or len(src)>6000 or len(lines)>1200:
@@ -260,6 +268,11 @@ def guide(p,text):
         roles=[p['cues'][r[2]]['role'] for r in src[i:j]]
         role=Counter(roles).most_common(1)[0][0]
         new=dict(start=a,end=b,text=line,role=role,text_review=len(matches)<(last-first)*.5 or len(set(roles))>1)
+        # Carry uncertain voice assignments through line splits and merges.
+        originals=[p['cues'][idx] for idx in sorted({r[2] for r in src[i:j]})]
+        margins=[r['voiceMargin'] for r in originals if 'voiceMargin' in r]
+        if margins:new['voiceMargin']=min(margins)
+        if len(set(roles))>1:new['voiceMargin']=0
         # Reuse exact, contiguous matches so a guide cannot erase a verified span.
         if [item[0] for item in src[i:j]]==target[first:last]:
             previous=[]
@@ -270,4 +283,18 @@ def guide(p,text):
             if len(previous)==j-i and all(x['end']<=y['start'] for x,y in zip(previous,previous[1:])):
                 new.update(words=previous,alignment='Retained')
         cues.append(new)
+    # Compare before replacing the transcript. Keep deleted words visible even when
+    # their entire line disappeared from the reference sheet.
+    changes=[]
+    for kind,a,b,x,y in matcher.get_opcodes():
+        if kind=='equal':continue
+        idx=src[min(a,len(src)-1)][2]
+        original=p['cues'][idx]
+        start=round(bounds(a)[0] if a<b else bounds(max(0,a-1))[1] if a else 0,3)
+        changes.append(dict(start=start,kind={'insert':'Reference only','delete':'Transcript only',
+            'replace':'Different'}[kind],heard=' '.join(s[0] for s in src[a:b]),
+            reference=' '.join(target[x:y]),context=original['text']))
+    p['lyricMatch']=dict(matched=len(positions),detected=len(src),total=len(target),
+        percent=round(100*matcher.ratio(),2),changes=changes,lines=lines,
+        retained=sum(len(c.get('words',[])) for c in cues),source=p.get('transcript','Automatic'))
     p.update(cues=cues,transcript='Imported',manualEdits=True,lyricReview=[],alternatives=[],suppressed=[])

@@ -8,7 +8,15 @@ from export import bundle,markers
 import torch,uvicorn
 from repair import audit, enhance, align as align_words
 from reference import apply_report
-from consensus import apply_choices,guide
+from consensus import apply_choices,guide,lyric_lines
+from validation import validate_export
+
+def match_sheet(d,p,text,device,progress):
+    progress('Matching reference lyrics to the transcript')
+    guide(p,text)
+    enhance(d,p,device,progress)
+    validate_export(p)
+
 
 torch.set_num_threads(min(10,os.cpu_count() or 2))
 projects=DATA/'projects'
@@ -60,10 +68,19 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     if model not in ['base.en','small.en','turbo','large-v3','off'] or meter not in [0,3,4] or not 0<=voices<=6:raise HTTPException(400,'Invalid analysis choices')
     if file.size and file.size>1024**3:raise HTTPException(413,'Audio exceeds 1 GB')
     if lock.locked():raise HTTPException(409,'Wait for your current task')
+    sheet=None
+    if subtitle and subtitle.filename and subtitle.filename.lower().endswith('.txt'):
+        if model=='off':raise HTTPException(400,'Choose a transcription model to match untimed lyrics.')
+        try:
+            sheet=subtitle.file.read(400001).decode('utf-8-sig')
+            lyric_lines(sheet)
+        except UnicodeError:raise HTTPException(400,'Save the lyrics as UTF-8 text.')
+        except ValueError as e:raise HTTPException(400,str(e))
+        english=True
     d=projects/uuid.uuid4().hex[:12];d.mkdir()
     title=Path(file.filename or 'Track').stem[:160]
     (d/'title.txt').write_text(title,encoding='utf8')
-    if subtitle and subtitle.filename:
+    if subtitle and subtitle.filename and sheet is None:
         text=subtitle.file.read(2000000).decode('utf-8-sig',errors='replace')
         try:captions(text)
         except ValueError as e:raise HTTPException(400,str(e))
@@ -71,12 +88,22 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     with (d/'source').open('wb') as f:shutil.copyfileobj(file.file,f)
     def task(progress):
         result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress)
-        result.update(version=5,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
+        result.update(version=6,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
         if english and (model!='off' or result['cues']):
             result['fresh']=True
             enhance(d,result,result['device'],progress)
         else:audit(result)
         write_json(d/'project.json',result)
+        if sheet:
+            try:
+                candidate=read(d)
+                match_sheet(d,candidate,sheet,result['device'],progress)
+                revise(d,candidate)
+            except Exception as exc:
+                # Keep the completed first pass usable if the reference is wrong.
+                result['errors'].append('Reference not applied. Automatic transcript kept. '+str(exc)[:300])
+                write_json(d/'project.json',result)
+                (d/'reference-error.log').write_text(traceback.format_exc(),encoding='utf8')
         (d/'source').unlink(missing_ok=True)
     return begin(d,task)
 
@@ -157,11 +184,10 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             if data:lyrics_text=data.decode('utf-8-sig')
             else:lyrics_text=lyrics
             if len(lyrics_text)>100000:raise ValueError('Choose a shorter lyric sheet.')
-            progress('Matching lyric lines to word times')
-            guide(p,lyrics_text)
-            enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
+            match_sheet(d,p,lyrics_text,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data and filename.lower().endswith(('.vtt','.srt')):
             if len(data)>2000000:raise ValueError('Timed lyrics must be under 2 MB')
+            p.pop('lyricMatch',None)
             cues=captions(data.decode('utf-8-sig'))
             if max(c['end'] for c in cues)>p['duration']:raise ValueError('Captions extend beyond the end of this audio')
             for c in cues:c['role']='Unassigned'
@@ -170,6 +196,7 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data:
             progress('Checking reviewed report against track')
+            p.pop('lyricMatch',None)
             apply_report(p,io.BytesIO(data))
             p.update(lyricReview=[],suppressed=[])
         elif action=='repair':

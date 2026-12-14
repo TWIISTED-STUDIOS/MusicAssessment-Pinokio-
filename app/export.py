@@ -69,6 +69,11 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
+        if p.get('lyricMatch'):
+            info=p['lyricMatch']
+            dump('ReferenceComparison',info)
+            table('LyricDifferences',['start','kind','heard','reference','context'],info['changes'])
+            z.writestr('ReferenceLyrics.txt','\n'.join(info['lines'])+'\n')
         table('MissingTiming',['start','end','untimed','missing','problems'],[
             {**r,'untimed':' '.join(r['untimed']),'missing':' '.join(r['missing']),
              'problems':' / '.join(r['problems'])} for r in p['quality']['incomplete']])

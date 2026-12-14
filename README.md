@@ -14,6 +14,15 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Align English** to fill missing timings while keeping your lyrics, audio and stems. Use **Repair English** for transcript review on automatic projects.
 
+## Version 6 reference lyrics
+
+1. Choose **New track**, add the recording, then select a UTF-8 plain text file under **Reference lyrics**. For English songs, use one phrase per line in performance order. Write every chorus in full. Standalone headings such as `[Verse]` are skipped. Spell out numbers. SRT and VTT still use the supplied timestamps.
+2. Choose **Analyse track**. TXT keeps transcription enabled. Soundmark transcribes first, saves the automatic pass and then aligns the reference to the same audio. Unchanged phrases can retain existing word and phoneme times. **Undo last pass** switches back until another pass replaces that snapshot.
+3. Open the differences in **Reference lyrics** and play any row. The comparison uses the transcript just before the reference was applied. It stays fixed after edits. Text similarity counts twice the number of ordered matching words divided by the combined word count, ignoring case and punctuation. It measures agreement between texts. Word timing and phoneme coverage measure how much of the current timeline has data. Neither score establishes singing accuracy or lip sync.
+4. If the texts are too different or a line cannot be located, the automatic project stays available. Check for missing repeats or incorrect line breaks, then use **Import reviewed ZIP or lyrics** to try the TXT again. Check performer labels and passages where only one version has words.
+
+The analysis ZIP includes ReferenceLyrics.txt, ReferenceComparison.json and LyricDifferences.csv after a successful TXT import or paste. The TXT contains the lyric lines used for matching.
+
 ## Version 5 English timing
 
 - The update downloads and verifies a small pronunciation model from the [g2p_en 2.1.0 distribution](https://pypi.org/project/g2p-en/2.1.0/) by Kyubyong Park and Jongseok Kim ([Apache 2.0](https://github.com/Kyubyong/g2p)). Soundmark reads the numeric checkpoint locally. After installation you can align offline.
@@ -24,7 +33,7 @@ Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, ope
 
 - Full projects use vocal levels to flag uncovered passages and inspect words that span long quiet breaks. Automatic transcripts get a second pass on gaps of at least two seconds using Small English and Base English on both the mix and vocals. Wav2Vec2 compares the spellings against an independent English decode. Agreement is a text similarity heuristic. Alternates and recovered lines need listening checks.
 - Check the review list and click a time to listen. The detector can miss quiet vocals and flag reverb, held notes or bleed. The app leaves short gaps for review. English alignment retries at different speeds and keeps individual successful words. A missing phone list means alignment was unavailable. Visemes are approximate mouth shape labels derived from phonemes.
-- **Import reviewed ZIP or timed lyrics** accepts VTT, SRT or a matching reviewed analysis archive containing VOCALIST_TIMELINE, WORD_TIMESTAMPS, PHONEME_TIMESTAMPS, CHORD_MAP and MUSICAL_STRUCTURE JSON files. The app checks the original file hash in logs/hashes.log for new projects or compares BEAT_MAP and duration on older projects. A normal Soundmark export is a separate format. Use a trusted archive. Reviewed report labels and timing stay protected during alignment.
+- **Import reviewed ZIP or lyrics** accepts TXT, VTT, SRT or a matching reviewed analysis archive containing VOCALIST_TIMELINE, WORD_TIMESTAMPS, PHONEME_TIMESTAMPS, CHORD_MAP and MUSICAL_STRUCTURE JSON files. The app checks the original file hash in logs/hashes.log for new projects or compares BEAT_MAP and duration on older projects. A normal Soundmark export is a separate format. Use a trusted archive. Reviewed report labels and timing stay protected during alignment.
 - **Undo last pass** swaps the current project with the previous snapshot. Export valuable edits first. Each new repair, alignment or import replaces that snapshot. Edits saved in this version protect manual lyrics from automatic gap filling. Older projects have no per-edit history, so check the result before doing another pass.
 - New exports include Review.csv, Quality.json, Sections.json, Visemes.json and Alternatives.json. Re-export after making changes.
 

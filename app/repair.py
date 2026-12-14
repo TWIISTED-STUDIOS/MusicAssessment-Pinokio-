@@ -231,7 +231,7 @@ def align(folder,p,progress):
             c['words']=row['words']
             c['alignment']='PocketSphinx' if all(w.get('phones') for w in row['words']) else 'Partial PocketSphinx'
     finally:(folder/'pending.json').unlink(missing_ok=True)
-    p['version']=5
+    p['version']=6
     audit(p)
 
 def enhance(folder,p,device,progress):
@@ -295,7 +295,7 @@ def enhance(folder,p,device,progress):
             if 'acousticText' not in c:
                 alt=decode(c['start'],c['end'])
                 c.update(acousticText=alt,agreement=agreement(c['text'],alt))
-    p['version']=5
+    p['version']=6
     if cues:
         try:align(folder,p,progress)
         except Exception as exc:p['errors'].append('Alignment failed · '+str(exc)[:240])
