@@ -32,6 +32,10 @@ def attach(result,evidence):
     result['neural']=dict(device=evidence['device'],agreed=agreed,compared=compared,
                           conflict=conflict,window=sum(bool(w.get('window')) for w in rows))
 
+    if any('qwen' in w['neural'] for w in rows):
+        from consensus_timing import summarize
+        summarize(result)
+
 def corroborates(pair,edge,old,new):
     k=int(edge=='end')
     def better(t):

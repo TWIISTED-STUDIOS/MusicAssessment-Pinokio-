@@ -28,7 +28,7 @@ def move(c,item,local):
         w=ws[j]
         if w[edge]!=item['old']:return False
         bounds={k:item['new'] if k==edge else w[k] for k in ('start','end')}
-        if not stretch(w,bounds['start'],bounds['end'],[] if item.get("source")=="neural" else [f[j] for f in local]):return False
+        if not stretch(w,bounds['start'],bounds['end'],[] if item.get("source") in ("neural","phrase") else [f[j] for f in local]):return False
     return not inspect_cue(c)['problems']
 
 def proposals(p,r,fits,y):
@@ -58,7 +58,12 @@ def proposals(p,r,fits,y):
                 if 0<=j+step<len(ws) and ws[j+step][other]==ws[j][edge]:
                     pair.append((by_word[i+1,j+step],other))
                 neighbours.append((edge,pair))
-            for item in suggestions(row,neighbours):
+            from consensus_timing import weighted,improves
+            for item in [*weighted(row,neighbours),*suggestions(row,neighbours)]:
+                if item['source']=='phrase' and not improves(dict(neighbours)[item['edge']],item):continue
+                if item['auto']:
+                    # A clearer acoustic transition must support a hands-free move.
+                    item['auto']=contrast(item['new'])>contrast(item['old'])+.05
                 lo,hi=sorted([item['old'],item['new']])
                 if any(a!=i and x['start']<hi and x['end']>lo for a,x in enumerate(p['cues'])):continue
                 if move(deepcopy(c),item,[]):out.append(item)
@@ -91,11 +96,11 @@ def proposals(p,r,fits,y):
                         auto=spread<=30 and abs(delta)<=150 and after>=.35 and after-before>=.10)
             if r.get('neural'):
                 item['confirmed']=all(corroborates(by_word[i+1,k]['neural'],key,old,new) for k,key in edges)
-                item['auto']=item['auto'] and item['confirmed']
+                item['auto']=item['auto'] and item['confirmed'] and not r['neural'].get('phrase')
             out.append(item)
     # Do not stretch a word twice in the same pass.
     used=set();plan=[]
-    for item in sorted(out,key=lambda x:(not x['auto'],not x.get('confirmed'),x['spread'])):
+    for item in sorted(out,key=lambda x:(not x['auto'],not x.get('confirmed'),x.get('source')!='phrase',x['spread'])):
         keys={(item['cue'],k) for k,_ in item['edges']}
         if used.isdisjoint(keys) and not any(min(item['old'],item['new'])<max(q['old'],q['new']) and min(q['old'],q['new'])<max(item['old'],item['new']) for q in plan):
             plan.append(item);used.update(keys)
@@ -122,6 +127,12 @@ def repair_precision(folder,p,choices):
         c['precisionEdited']=True
     validate_export(trial)
     fresh=compute(trial,fits,y,previous=r)
+    if choices=='auto' and r.get('neural',{}).get('phrase'):
+        for a,b in zip(r['words'],fresh['words']):
+            if a['neural']['phraseStatus']=='Corroborated' and b['neural']['phraseStatus']!='Corroborated':
+                raise ValueError('A word lost phrase support. No changes saved.')
+            if a['neural']['status']=='Supported' and b['neural']['status']!='Supported':
+                raise ValueError('A word lost neural support. No changes saved.')
     if choices=='auto' and r.get('neural') and fresh['neural']['agreed']<r['neural']['agreed']:
         raise ValueError('Neural agreement fell. No changes saved.')
     if choices=='auto' and (fresh['ready']<r['ready'] or fresh['stable']<r['stable']):

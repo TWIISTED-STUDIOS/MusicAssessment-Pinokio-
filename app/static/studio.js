@@ -269,7 +269,7 @@ function review(q){
  }
 }
 $('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
-for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','neural','fine','precision','selectedTiming'])$(action).onclick=async()=>{
+for(const action of ['repair','reference','undo','choices','guide','recheck','split','sync','neural','phrase','fine','precision','selectedTiming'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
  if(action==='precision'||action==='selectedTiming'){
@@ -278,7 +278,8 @@ for(const action of ['repair','reference','undo','choices','guide','recheck','sp
    if(!picks.length)return note('Select a suggested change first.')
    stopPreview();form.append('choices',JSON.stringify(picks))
  }
- if(action==='sync'||action==='neural'||action==='fine'){
+ if(action==='sync'||action==='neural'||action==='phrase'||action==='fine'){
+   if(action==='phrase'&&!project.sync.neural.phrase)$('stage').textContent='Preparing Qwen3…'
    if(dirty)return note('Save your timeline edits first.')
    stopPreview()
    if(action==='fine'){
@@ -538,6 +539,13 @@ function renderSync(){
  renderPrecision(r)
  const n=r.neural
  $('modelSummary').hidden=!n
+ $('phrasePanel').hidden=!n
+ $('phrase').textContent=n?.phrase?'Recheck phrases':'Compare phrases'
+ const phrase=n?.phrase
+ for(const key of ['phrase','variant','mixed'])$('syncFilter').querySelector('[value='+key+']').disabled=key==='mixed'?!n:!phrase
+ $('phraseSummary').textContent=phrase?
+   'Qwen and at least one earlier model support '+phrase.corroborated+' of '+phrase.compared+' words within 100 ms. '+phrase.mixedSupported+' had mixed evidence. Qwen disagrees on '+phrase.disputed+' previously supported '+(phrase.disputed===1?'word':'words')+'. '+(r.words.length-phrase.compared)+' unavailable. '+(phrase.groups||0)+' phrases · '+(phrase.seconds||0)+'s including setup.':
+   'Optional · Qwen3 listens across nearby lines on the CPU. First use downloads about 723 MB. Saved timings stay intact.'
  if(n){
    const summary=document.createElement('b'),details=document.createElement('small')
    summary.textContent='Neural timing · '+n.agreed+' of '+n.compared+' comparable words supported'+(n.compared?' ('+(100*n.agreed/n.compared).toFixed(1)+'%)':'')+' · '+n.device.toUpperCase()
@@ -579,7 +587,7 @@ function renderWords(){
  const mode=$('syncFilter').value
  const rank=w=>w.flags.includes('Check nearby audio')?0:w.refits===0?1:w.refits===2?2:3
  const size=w=>Math.max(Math.abs(w.startDeltaMs||0),Math.abs(w.endDeltaMs||0))
- const list=project.sync.words.filter(w=>mode==='all'||(mode==='neural'?w.neural?.status==='Check timing':mode==='window'?w.window?.length:mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
+ const list=project.sync.words.filter(w=>mode==='all'||(mode==='phrase'?w.neural?.phraseStatus==='Qwen disagrees':mode==='variant'?w.neural?.variant:mode==='mixed'?w.neural?.status==='Mixed':mode==='neural'?w.neural?.status==='Check timing':mode==='window'?w.window?.length:mode==='priority'?w.review:mode==='uncertain'?w.flags.length&&!w.review:mode==='edges'?w.flags.some(t=>/ early| late/.test(t)):mode==='partial'?w.refits<2:w.delivery!=='Regular'))
  if(mode==='priority')list.sort((a,b)=>rank(a)-rank(b)||size(b)-size(a))
  $('syncList').replaceChildren()
  $('syncDetail').hidden=!list.length
@@ -615,10 +623,10 @@ function showWord(w){
  }
  if(n){
    const title=document.createElement('b')
-   title.textContent=n.status+' · compare the same word'
+   title.textContent=n.status+(n.phraseStatus?' · Phrase check · '+n.phraseStatus:'')+(n.sustain?' · Sustained vowel':'')
    detail.append(title)
    const line=document.createElement('div');line.className='actions'
-   for(const [key,t] of [['Saved',[w.start,w.end]],['Wav2Vec2',n.ctc],['Singing · vocal',n.vocal],['Singing · mix',n.mix]]){
+   for(const [key,t] of [['Saved',[w.start,w.end]],['Qwen3',n.qwen],['Wav2Vec2',n.ctc],['Singing · vocal',n.vocal],['Singing · mix',n.mix]]){
      if(!t)continue
      const b=document.createElement('button')
      b.textContent='▶ '+key+'  '+t[0].toFixed(3)+'–'+t[1].toFixed(3)
@@ -626,6 +634,7 @@ function showWord(w){
    }
    const sub=document.createElement('small')
    sub.textContent='These previews play the isolated vocal at each estimated interval. Charsiu mean phone support at scan time '+(n.support==null?'unavailable':n.support+'/100')+Object.entries(n.alternatives).map(([k,v])=>' · '+k+' '+(v??'—')).join('')
+   if(n.variant)sub.textContent+=' · Same audio at scan time · '+Object.entries(n.variant.scores).map(([k,v])=>k+' '+v+'/100').join(' vs ')+' · Preferred for review · '+n.variant.selected
    detail.append(line,sub)
  }
  $('phoneStrip').replaceChildren()
@@ -711,7 +720,7 @@ function renderPrecision(r){
    const w=project.cues[x.cue-1].words[x.index]
    const row=document.createElement('div'),label=document.createElement('label'),box=document.createElement('input')
    row.className='actions';box.type='checkbox';box.value=x.id
-   label.append(box,' '+x.old.toFixed(3)+'s · '+x.text+' '+x.edge+' '+(x.delta>0?'+':'')+x.delta+' ms'+(x.edges.length>1?' · linked':'')+(x.auto?' · strong':' · review')+(x.source==='neural'?' · neural suggestion':x.confirmed===true?' · neural support':x.confirmed===false?' · no neural consensus':''))
+   label.append(box,' '+x.old.toFixed(3)+'s · '+x.text+' '+x.edge+' '+(x.delta>0?'+':'')+x.delta+' ms'+(x.edges.length>1?' · linked':'')+(x.auto?' · strong':' · review')+(x.source==='phrase'?' · Qwen consensus':x.source==='neural'?' · neural suggestion':x.confirmed===true?' · neural support':x.confirmed===false?' · no neural consensus':''))
    row.append(label)
    for(const t of ['Saved','Proposed']){
      const b=document.createElement('button')

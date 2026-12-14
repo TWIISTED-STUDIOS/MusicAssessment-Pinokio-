@@ -212,6 +212,12 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
     def task(progress):
         p=read(d)
         if revision!=p['revision']:raise ValueError('Reload the latest project before repairing.')
+        if action=='phrase':
+            from phrase import compare
+            compare(d,p,progress)
+            p['revision']+=1
+            write_json(d/'project.json',p)
+            return
         if action in ('sync','neural'):
             verify(d,p,progress,deep=action=='neural')
             p['revision']+=1

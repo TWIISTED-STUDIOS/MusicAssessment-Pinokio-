@@ -2,9 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soundmark 6.5 · Pinokio</title>
+<title>Soundmark 6.6 · Pinokio</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.5</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.6</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
 <main>
 <div id="alert" hidden role="alert"></div>
 <section id="home">
@@ -49,6 +49,8 @@
 <div id="syncStats"></div>
 <small id="syncCaption"></small>
 <div id="modelSummary" hidden></div>
+<section id="phrasePanel" hidden><div class="between wrap"><strong>Phrase comparison</strong><button id="phrase">Compare phrases</button></div>
+<small id="phraseSummary"></small></section>
 <section id="precisionPanel">
 <div class="between wrap"><strong>Precision timing repair</strong><button class="primary" id="precision">Apply strong matches</button></div>
 <p id="precisionInfo"></p><small id="precisionResult"></small>
@@ -56,7 +58,7 @@
 <div class="actions"><button id="selectedTiming">Apply selected</button><button id="stopTiming">Stop preview</button></div></details></section>
 <details id="syncReview"><summary>Listen and adjust timing</summary>
 <div class="syncGrid">
-<div><select id="syncFilter" aria-label="Filter word checks"><option value="priority">Priority checks</option><option value="neural">Neural disagreements</option><option value="window">Clip boundaries</option><option value="edges">Early or late</option><option value="uncertain">Inconclusive checks</option><option value="partial">Fewer than two fits</option><option value="delivery">Held vowels and rapid lines</option><option value="all">All words</option></select>
+<div><select id="syncFilter" aria-label="Filter word checks"><option value="priority">Priority checks</option><option value="neural">Neural disagreements</option><option value="mixed">Mixed evidence</option><option value="phrase">Qwen disagrees</option><option value="variant">Pronunciation alternatives</option><option value="window">Clip boundaries</option><option value="edges">Early or late</option><option value="uncertain">Inconclusive checks</option><option value="partial">Fewer than two fits</option><option value="delivery">Held vowels and rapid lines</option><option value="all">All words</option></select>
 <div id="syncList"></div></div>
 <div id="syncDetail">
 <b id="syncPhrase"></b><p id="syncReason"></p><div id="modelDetail" hidden></div>

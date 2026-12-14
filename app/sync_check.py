@@ -153,6 +153,10 @@ def compute(p,fits,y,encode=None,previous=None,evidence=None):
     if evidence:
         from crosscheck import attach
         attach(result,evidence)
+    if previous and previous.get('neural',{}).get('phrase') and 'phrase' in result.get('neural',{}):
+        for key in ('seconds','groups'):
+            if key in previous['neural']['phrase']:
+                result['neural']['phrase'][key]=previous['neural']['phrase'][key]
     from precision import proposals
     result["proposals"]=proposals(p,result,fits,y)
     return result

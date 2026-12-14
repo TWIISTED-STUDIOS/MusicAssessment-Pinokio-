@@ -58,7 +58,7 @@ main{width:92%;max-width:1520px;margin:30px auto}#home{max-width:1120px;margin:5
 #precisionRows{max-height:310px;overflow:auto}
 #precisionRows label{flex:1;min-width:220px}
 #precisionRows .actions{padding:8px 0;border-bottom:1px solid #d8e0de;flex-wrap:wrap}
-#modelSummary,#modelDetail{background:#eaf5f1;color:#10594e;padding:14px 16px;border-radius:9px;margin:12px 0;line-height:1.5}
+#phrasePanel{padding:10px 0}#phraseSummary{display:block;margin-top:6px}#modelSummary,#modelDetail{background:#eaf5f1;color:#10594e;padding:14px 16px;border-radius:9px;margin:12px 0;line-height:1.5}
 #modelSummary small,#modelDetail small{display:block;margin-top:5px;color:#355852}
 #modelDetail .actions{flex-wrap:wrap;margin:8px 0}
 #modelDetail button{font-size:12px;font-variant-numeric:tabular-nums}
