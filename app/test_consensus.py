@@ -8,6 +8,17 @@ def track():
         for i,text in enumerate(['Blue on the river','Left in the rain','Blue on the river'])])
 
 class ConsensusTests(unittest.TestCase):
+    def test_guide_keeps_only_exact_timing(self):
+        p=track()
+        for c in p['cues']:
+            c['words']=[dict(text=t,start=c['start']+j*.5,end=c['start']+(j+1)*.5,
+                             phones=[dict(phone='AH',start=c['start']+j*.5,end=c['start']+(j+1)*.5)])
+                        for j,t in enumerate(c['text'].split())]
+        first=p['cues'][0]['words']
+        guide(p,"Blue on the river\nLeft in the snow\nBlue on the river")
+        self.assertEqual(p['cues'][0]['words'],first)
+        self.assertNotIn('words',p['cues'][1])
+
     def test_time_guard(self):
         p=track()
         rows=stream(p['cues'])

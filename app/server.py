@@ -71,7 +71,7 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     with (d/'source').open('wb') as f:shutil.copyfileobj(file.file,f)
     def task(progress):
         result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress)
-        result.update(version=4,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
+        result.update(version=5,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
         if english and (model!='off' or result['cues']):
             result['fresh']=True
             enhance(d,result,result['device'],progress)
@@ -188,7 +188,9 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
                     p['refreshStructure']=True
                     p['sections']=sections(p['tracks'],chroma,p['downbeats'],p['duration'])
                 del harm
-            enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
+            if p.get('version',0)>=4 and (p.get('manualEdits') or p.get('lyricsChecked')):
+                align_words(d,p,progress)
+            else:enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         else:raise ValueError('Select the reviewed report ZIP first.')
         revise(d,p)
     return begin(d,task)
@@ -197,8 +199,15 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
 def export(pid:str,stems:bool=False):
     d=folder(pid)
     def task(progress):
-        progress('Writing ZIP to data/projects/'+pid)
-        f=bundle(d,read(d),stems)
+        p=read(d)
+        audit(p)
+        if p['transcript']!='Reviewed' and any(c.get('edited') and not c.get('words') for c in p['cues']):
+            progress('Checking edited lines before export')
+            previous=(p['quality']['timed'],p['quality']['covered'])
+            align_words(d,p,progress)
+            if (p['quality']['timed'],p['quality']['covered'])>previous:revise(d,p)
+        progress('Validating lyric and phoneme timings before export')
+        f=bundle(d,p,stems)
         state.update(archive=f.name)
     return begin(d,task)
 

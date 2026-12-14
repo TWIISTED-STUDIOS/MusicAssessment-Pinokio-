@@ -259,5 +259,15 @@ def guide(p,text):
             raise ValueError(f'Uncertain timing at lyric line {n+1}. Check line breaks or import timed captions.')
         roles=[p['cues'][r[2]]['role'] for r in src[i:j]]
         role=Counter(roles).most_common(1)[0][0]
-        cues.append(dict(start=a,end=b,text=line,role=role,text_review=len(matches)<(last-first)*.5 or len(set(roles))>1))
+        new=dict(start=a,end=b,text=line,role=role,text_review=len(matches)<(last-first)*.5 or len(set(roles))>1)
+        # Reuse exact, contiguous matches so a guide cannot erase a verified span.
+        if [item[0] for item in src[i:j]]==target[first:last]:
+            previous=[]
+            for name,_,idx,pos in src[i:j]:
+                source=p['cues'][idx].get('words',[])
+                if pos>=len(source) or tokens(source[pos]['text'])!=[name] or not source[pos].get('phones'):break
+                previous.append(source[pos])
+            if len(previous)==j-i and all(x['end']<=y['start'] for x,y in zip(previous,previous[1:])):
+                new.update(words=previous,alignment='Retained')
+        cues.append(new)
     p.update(cues=cues,transcript='Imported',manualEdits=True,lyricReview=[],alternatives=[],suppressed=[])

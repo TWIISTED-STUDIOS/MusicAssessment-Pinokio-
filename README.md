@@ -12,7 +12,15 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 ## Update an existing project
 
-Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Repair English**. This reuses saved audio and stems. Version 4 reuses the models from version 3. You can run repair offline after installation.
+Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Align English** to fill missing timings while keeping your lyrics, audio and stems. Use **Repair English** for transcript review on automatic projects.
+
+## Version 5 English timing
+
+- The update downloads and verifies a small pronunciation model from the [g2p_en 2.1.0 distribution](https://pypi.org/project/g2p-en/2.1.0/) by Kyubyong Park and Jongseok Kim ([Apache 2.0](https://github.com/Kyubyong/g2p)). Soundmark reads the numeric checkpoint locally. After installation you can align offline.
+- Alignment retries edited lines and short words using surrounding audio. Export checks timing ranges and reports missing words in MissingTiming.csv and estimated pronunciations in Pronunciations.csv. The count includes lyrics without any word records. Complete coverage means every word has timing and phoneme data. Listen to check the words and synchronisation.
+- For a known script, first align the existing transcript. Open **Paste lyrics without timestamps**, include all repeats in performance order, then click **Match lyrics to audio**. Exact matches can reuse existing phoneme timings. Check names, line boundaries and changes in speaker before exporting.
+
+## Repair and review
 
 - Full projects use vocal levels to flag uncovered passages and inspect words that span long quiet breaks. Automatic transcripts get a second pass on gaps of at least two seconds using Small English and Base English on both the mix and vocals. Wav2Vec2 compares the spellings against an independent English decode. Agreement is a text similarity heuristic. Alternates and recovered lines need listening checks.
 - Check the review list and click a time to listen. The detector can miss quiet vocals and flag reverb, held notes or bleed. The app leaves short gaps for review. English alignment retries at different speeds and keeps individual successful words. A missing phone list means alignment was unavailable. Visemes are approximate mouth shape labels derived from phonemes.

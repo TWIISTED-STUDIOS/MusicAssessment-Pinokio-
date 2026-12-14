@@ -49,9 +49,9 @@ async function monitor(){
      library(s)
      if(j.error)throw Error(j.error+' · Details in data/projects/'+j.id+'/error.log')
      if(j.archive){
-       if(id!==j.id)await openProject(j.id)
+       await openProject(j.id)
        show('studio')
-       note('Saved locally in data/projects/'+j.id+'/'+j.archive+'  ·  ')
+       note((project.quality.incomplete.length?'Some timings are missing. See MissingTiming.csv. ':'')+'Saved locally in data/projects/'+j.id+'/'+j.archive+'  ·  ')
        const a=document.createElement('a');a.href='/api/'+j.id+'/zip/'+j.archive;a.textContent='Save another copy';$('notice').append(a)
      }else await openProject(j.id)
      return
@@ -100,11 +100,11 @@ async function save(){
  if(tab===2)choose(tab)
 }
 function review(q){
- $('summary').textContent=q.covered+' / '+q.words+' words with phonemes · '+q.phones+' phonemes · '+q.aligned+' complete cues'
+ $('summary').textContent=q.timed+' / '+q.words+' words timed · '+q.covered+' with phonemes · '+q.phones+' phonemes · '+q.aligned+' / '+project.cues.length+' complete cues'
  $('reviewCount').textContent=q.flags.length+' checks to review'
  $('limits').textContent=(!q.vocalCheck?'Gap detection requires the vocal stem. ':'')+
    (project.manualEdits||project.transcript==='Imported'?'Manual lyrics protected. Automatic gap filling is disabled. ':'')+
-   'Timing and voice groups are estimates. Listen before using lip-sync.'
+   'Coverage measures available timing data. Verify lyrics, voice groups and '+q.predicted+' predicted pronunciations by ear.'
  function listen(time){
    const button=document.createElement('button')
    button.textContent='▶ '+fmt(time)

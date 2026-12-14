@@ -12,6 +12,7 @@ MODELS=DATA/'models'
 SR=48000
 SOURCES=['vocals','drums','bass','other']
 WEIGHTS={
+ 'english-g2p.whl':('https://files.pythonhosted.org/packages/d7/d9/b77dc634a7a0c0c97716ba97dd0a28cbfa6267c96f359c4f27ed71cbd284/g2p_en-2.1.0-py3-none-any.whl','2a7aabf1fc7f270fcc3349881407988c9245173c2413debbe5432f4a4f31319f'),
  'english-ctc.pt':('https://download.pytorch.org/torchaudio/models/wav2vec2_fairseq_base_ls960_asr_ls960.pth','488fd4f16de84438ffc945334278c1b9fb9b7159a806c1080b16111a958c945d'),
  'camp.onnx':('https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx','e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25'),
  'demucs.th':('https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th','8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4'),

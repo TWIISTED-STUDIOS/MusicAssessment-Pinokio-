@@ -1,7 +1,8 @@
 """Local English second pass. All times are relative to decoded sample zero."""
 import itertools, sys, gc, subprocess, json, re
 from difflib import SequenceMatcher
-from timing import clean, locate
+from validation import inspect_cue
+from timing import clean, locate, tokens
 from consensus import reconcile
 from arrangement import suggestions, arrange
 import numpy as np
@@ -31,19 +32,30 @@ def audit(p):
     flags=[]
     def flag(a,b,why):flags.append(dict(start=a,end=b,reason=why))
     for a,b in gaps(p):flag(a,b,'Vocal energy without lyrics')
-    words=phones=aligned=covered=0
+    words=phones=aligned=covered=timed=predicted=0
+    incomplete=[]
     for c in p['cues']:
         ws=c.get('words',[])
-        words+=len(ws)
-        covered+=sum(bool(w.get("phones")) for w in ws)
+        info=inspect_cue(c)
+        words+=info['expected']
+        timed+=info['timed']
+        covered+=info['covered']
+        if info['missing'] or info['problems'] or info['extra']:
+            incomplete.append(dict(start=c['start'],end=c['end'],**info))
+        for issue in info['problems']:flag(c['start'],c['end'],issue)
+        if info['extra']:flag(c['start'],c['end'],'Check unmatched word records')
         phones+=sum(len(w.get('phones',[])) for w in ws)
-        if ws and all(w.get('phones') for w in ws):aligned+=1
-        else:flag(c['start'],c['end'],'Incomplete phonemes')
+        if info['untimed']:flag(c['start'],c['end'],'Missing word times · '+', '.join(info['untimed'])[:160])
+        elif info['missing']:flag(c['start'],c['end'],'Incomplete phonemes · '+', '.join(info['missing'])[:160])
+        elif not info['extra'] and not info['problems']:aligned+=1
         if c.get('text_review') or c.get('agreement',1)<.46 or c['text']=='[Review audio]':
             flag(c['start'],c['end'],'Check lyric against audio')
         if c.get('voiceMargin',1)<.1:flag(c['start'],c['end'],'Similar voice matches — check performer')
         if c.get('recovered'):flag(c['start'],c['end'],'Check recovered lyric')
         for w in ws:
+            if w.get('predictedPronunciation'):
+                predicted+=1
+                flag(w['start'],w['end'],'Check predicted pronunciation · '+w['text'])
             if w['end']-w['start']>2:flag(w['start'],w['end'],'Check long word')
     p['aligned']=aligned
     if 'lyricReview' in p:
@@ -51,7 +63,7 @@ def audit(p):
                         and p['cues'][r['index']]['start']==r['start']
                         and p['cues'][r['index']]['text']==(r['text'] if r.get('applied') else r['original'])]
     p['comparisons']=suggestions(p['cues']) if p.get('transcript')!='Reviewed' else []
-    p['quality']=dict(words=words,covered=covered,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
+    p['quality']=dict(words=words,timed=timed,predicted=predicted,incomplete=incomplete,covered=covered,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
                       vocalCheck='vocals' in p['tracks'])
 
 def evidence(y,device,progress):
@@ -172,16 +184,54 @@ def recover(folder,p,y,device,decode,progress):
             start=end
     p['cues'].sort(key=lambda c:c['start'])
 
+def seed_missing(folder,p,progress):
+    """Recover missing word anchors inside saved cue boundaries, including manual edits."""
+    missing=[c for c in p['cues'] if not c.get('reviewed') and c['text']!='[Review audio]'
+             and not c.get('words') and tokens(c['text']) and c['end']-c['start']<=26]
+    if not missing:return
+    import torch
+    path=folder/('vocals.wav' if 'vocals' in p['tracks'] else 'mix.wav')
+    # Keep the same 14-second Wav2Vec2 frame grid as full-track verification.
+    start=max(0,14*(int(min(c['start'] for c in missing)//14)-1))
+    stop=14*(int(max(c['end'] for c in missing)//14)+1)+2
+    y=sf.read(path,start=start*48000,stop=stop*48000,dtype='float32')[0].mean(1)
+    small=sig.resample_poly(y,1,3)
+    device='cuda' if p.get('device')=='cuda' and torch.cuda.is_available() else 'cpu'
+    try:
+        decode=evidence(small,device,progress)
+    except RuntimeError:
+        if device!='cuda':raise
+        progress('Retrying word alignment on CPU')
+        decode=evidence(small,'cpu',progress)
+    from timing import anchors
+    for c in missing:
+        a,b=c['start']-start,c['end']-start
+        audio=small[round(a*16000):round(b*16000)]
+        if not len(audio) or np.mean(audio*audio)<1e-6:continue
+        ws=anchors(decode.scores,decode.labels,a,b,tokens(c['text']))
+        if not ws:continue
+        for w in ws:
+            w['start']=round(w['start']+start,3)
+            w['end']=round(w['end']+start,3)
+        c.update(words=ws,alignment='Wav2Vec2 CTC')
+
 def align(folder,p,progress):
+    try:seed_missing(folder,p,progress)
+    except Exception as exc:p['errors'].append('Word anchor retry failed · '+str(exc)[:180])
+
     progress('Aligning English words and phonemes')
     write_json(folder/'pending.json',p['cues'])
     try:
         subprocess.run([sys.executable,str(ROOT/'align.py'),str(folder)],check=True,timeout=1500)
         for row in json.loads((folder/'alignment.json').read_text('utf8')):
             c=p['cues'][row['index']]
+            before=inspect_cue(c)
+            after=inspect_cue({**c,'words':row['words']})
+            if after['problems'] or after['covered']<before['covered'] or after['timed']<before['timed']:continue
             c['words']=row['words']
             c['alignment']='PocketSphinx' if all(w.get('phones') for w in row['words']) else 'Partial PocketSphinx'
     finally:(folder/'pending.json').unlink(missing_ok=True)
+    p['version']=5
     audit(p)
 
 def enhance(folder,p,device,progress):
@@ -245,7 +295,7 @@ def enhance(folder,p,device,progress):
             if 'acousticText' not in c:
                 alt=decode(c['start'],c['end'])
                 c.update(acousticText=alt,agreement=agreement(c['text'],alt))
-    p['version']=4
+    p['version']=5
     if cues:
         try:align(folder,p,progress)
         except Exception as exc:p['errors'].append('Alignment failed · '+str(exc)[:240])

@@ -60,7 +60,7 @@ class TestTiming(unittest.TestCase):
 
     def test_partial_alignment(self):
         p=project([-20]*10,[dict(start=0,end=1,text='hello friend',words=[
-            dict(start=0,end=.5,phones=[dict(phone='HH')]),dict(start=.5,end=1)])])
+            dict(text='hello',start=0,end=.5,phones=[dict(phone='HH',start=0,end=.2)]),dict(text='friend',start=.5,end=1)])])
         audit(p)
         self.assertEqual(p['quality']['covered'],1)
         self.assertEqual(p['aligned'],0)

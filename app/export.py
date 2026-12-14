@@ -37,7 +37,9 @@ def markers(p):
 
 def bundle(folder,p,stems):
     from repair import audit
+    from validation import validate_export
     audit(p)
+    validate_export(p)
     dst=folder/('Studio.zip' if stems else 'Analysis.zip')
     tmp=dst.with_suffix('.part')
     with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED,compresslevel=2,allowZip64=True) as z:
@@ -67,6 +69,11 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
+        table('MissingTiming',['start','end','untimed','missing','problems'],[
+            {**r,'untimed':' '.join(r['untimed']),'missing':' '.join(r['missing']),
+             'problems':' / '.join(r['problems'])} for r in p['quality']['incomplete']])
+        table('Pronunciations',['start','end','text','predictedPronunciation'],[
+            w for w in words if w.get('predictedPronunciation')])
         dump('LyricReview',p.get('lyricReview',[]))
         table('LyricReview',['start','end','original','text','status','evidence'],[
             {**r,'status':'Applied' if r.get('applied') else 'Alternative',
@@ -85,12 +92,15 @@ def bundle(folder,p,stems):
         report=['# '+p['title'],'',f"Duration {p['duration']} seconds · {p['bpm']} BPM · {p['key']} · {p['lufs']} LUFS",
           '', '## Arrangement and performance cues','']
         q=p['quality']
-        report[3:3]=['## Timing review','',f"{q['words']} words, {q['phones']} phonemes, {q['aligned']} cues with complete phone lists. Check {len(q['flags'])} flags in Review.csv before lip-sync.",'']
+        report[3:3]=['## Timing review','',f"{q['timed']} of {q['words']} lyric words timed, {q['covered']} with phonemes, {q['predicted']} predicted pronunciations, {q['phones']} phonemes, {q['aligned']} cues with complete phone lists. Check {len(q['flags'])} flags in Review.csv before lip-sync.",'']
         report += [f"- {clock(s['start'])}  {s['label']} — {s['direction']}" for s in p['sections'] if s.get('direction')]
         report += [f"- {clock(m['time'])}  {m['kind']} — {m['note']}" for m in marks if m['kind']!='Downbeat']
         report+=['','Beat, chord, pitch, phoneme, voice and energy boundaries are estimates. Voice clusters can reflect register or processing. Confirm performers and sync by ear. Bright hits include cymbals and claps. Pitch MIDI follows the dominant pitch. MIDI uses absolute time at 120 BPM. Energy uses 100 ms mono RMS in dBFS.','',*p['errors']]
         z.writestr('Director.md','\n'.join(report))
         if stems:
             for k in p['tracks']:z.write(folder/(k+'.wav'),k+'.wav',compress_type=zipfile.ZIP_STORED)
+    with zipfile.ZipFile(tmp) as check:
+        for name in ('MASTER_TIMELINE.json','Quality.json','Words.json','Phones.json','Visemes.json'):
+            check.read(name)
     tmp.replace(dst)
     return dst
