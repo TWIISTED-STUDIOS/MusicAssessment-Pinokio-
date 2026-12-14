@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 from validation import inspect_cue
 from timing import clean, locate, tokens, direct_cues
 from consensus import reconcile
+from vocal_checks import review_audio,confidence
 from arrangement import suggestions, arrange
 import numpy as np
 from pipeline import whisper_pass,ROOT, MODELS, weight, write_json, sig, sf, voices, speaker_encoder
@@ -58,12 +59,15 @@ def audit(p):
                 flag(w['start'],w['end'],'Check predicted pronunciation · '+w['text'])
             if w['end']-w['start']>2:flag(w['start'],w['end'],'Check long word')
     p['aligned']=aligned
+    scores=[v for c in p['cues'] if (v:=confidence(c)) is not None]
+    for c in p['cues']:
+        if c.get('shiftWarning'):flag(c['start'],c['end'],'Check timing against nearby audio')
     if 'lyricReview' in p:
         p['lyricReview']=[r for r in p['lyricReview'] if r['index']<len(p['cues'])
                         and p['cues'][r['index']]['start']==r['start']
                         and p['cues'][r['index']]['text']==(r['text'] if r.get('applied') else r['original'])]
     p['comparisons']=suggestions(p['cues']) if p.get('transcript')!='Reviewed' else []
-    p['quality']=dict(words=words,timed=timed,predicted=predicted,incomplete=incomplete,covered=covered,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
+    p['quality']=dict(confidence=round(sum(scores)/len(scores),1) if scores else None,scored=len(scores),words=words,timed=timed,predicted=predicted,incomplete=incomplete,covered=covered,phones=phones,aligned=aligned,flags=sorted(flags,key=lambda x:x['start']),
                       vocalCheck='vocals' in p['tracks'])
 
 def evidence(y,device,progress):
@@ -296,6 +300,9 @@ def enhance(folder,p,device,progress,direct=None):
                 best=max(itertools.permutations(labels),key=lambda perm:sum(votes[pair] for pair in zip(labels,perm)))
                 mapping=dict(zip(labels,best))
                 for c in cues:c['role']=mapping.get(c['role'],c['role'])
+    if direct:
+        progress('Checking weak lines, repeated phrases and vocal layers')
+        review_audio(p,small,decode,progress)
     if p.get('fresh') or p.get('refreshStructure'):arrange(p)
     p.pop('fresh',None)
     p.pop('refreshStructure',None)

@@ -86,6 +86,7 @@ $('file').onchange=()=>$('chosen').textContent=$('file').files[0]?.name||'Drop a
 function syncChecks(){
  const supplied=$('subtitle').files[0]
  const plain=!!supplied&&supplied.name.toLowerCase().endsWith('.txt')
+ $('keepChoice').hidden=!plain
  $('directChoice').hidden=!plain
  $('direct').disabled=!plain
  const direct=plain&&$('direct').value==='true'
@@ -112,7 +113,7 @@ $('upload').onsubmit=async e=>{
 async function save(){
  if(!dirty)return
  const r=await api('/'+id+'/save',{revision:project.revision,cues:project.cues,sections:project.sections})
- project.lyricReview=r.lyricReview;project.manualEdits=r.manualEdits;project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
+ project.vocalEvents=r.vocalEvents;project.spotChecks=r.spotChecks;project.lyricReview=r.lyricReview;project.manualEdits=r.manualEdits;project.comparisons=r.comparisons;review(r.quality);project.revision=r.revision;project.markers=r.markers;clean();note('Saved to this project.')
  if(tab===2)choose(tab)
 }
 function review(q){
@@ -126,6 +127,64 @@ function review(q){
    button.textContent='▶ '+fmt(time)
    button.onclick=()=>{loop=false;$('loop').classList.remove('active');seek(time);player.play()}
    return button
+ }
+ const perf=project.performance
+ const info=[]
+ if(q.words)info.push((100*q.timed/q.words).toFixed(1)+'% timed')
+ if(q.confidence!=null)info.push('Alignment confidence '+q.confidence+'/100 across '+q.scored+' lines')
+ if(perf){
+   info.push(perf.task+' '+fmt(perf.seconds)+' · '+(perf.gpu||perf.device.toUpperCase()))
+   if(perf.peakTorchMiB!=null)info.push(perf.peakTorchMiB+' MiB peak PyTorch')
+   if(perf.meanGpuPercent!=null)info.push(perf.meanGpuPercent+'% mean GPU load across '+perf.samples+' samples')
+ }
+ const metrics=$('metrics')
+ metrics.replaceChildren()
+ for(const item of info){
+   const chip=document.createElement('span')
+   chip.textContent=item
+   metrics.append(chip)
+ }
+ if(q.confidence!=null){
+   const help=document.createElement('small')
+   help.textContent='Confidence estimates how closely timed lines match the speech model. It cannot verify exact lip sync.'
+   metrics.append(help)
+ }
+ $('directReview').hidden=!project.directLyrics
+ $('recheck').hidden=!!project.manualEdits
+ const removed=project.omittedMetadata||[]
+ $('removed').hidden=!removed.length
+ $('removed').textContent='Skipped header · '+removed.join(' · ')
+ $('metrics').after($('removed'))
+ const events=project.vocalEvents||[],checks=project.spotChecks||[]
+ const repeats=events.filter(e=>e.kind==='Possible missing repeat')
+ $('findings').hidden=!events.length
+ $('findings').open=!!repeats.length
+ $('eventCount').textContent=events.length+' vocal checks · '+repeats.length+' possible missing repeats'
+ $('split').hidden=!repeats.length
+ $('eventList').replaceChildren()
+ $('spot').hidden=!checks.length
+ $('spotCount').textContent=checks.length+' lines checked against nearby audio'
+ $('spotList').replaceChildren()
+ for(const [i,e] of events.entries()){
+   const row=document.createElement('div')
+   row.className='vocalRow'
+   row.append(listen(e.start))
+   const text=document.createElement('span')
+   text.textContent=e.kind+(e.text?' · '+e.text:'')
+   row.append(text)
+   if(e.secondStart!=null){
+     const label=document.createElement('label'),box=document.createElement('input')
+     box.type='checkbox';box.value=i;label.className='check'
+     label.append(box,'Split into two')
+     row.append(listen(e.secondStart),label)
+     $('eventList').prepend(row)
+   }else $('eventList').append(row)
+ }
+ for(const e of checks){
+   const row=document.createElement('div')
+   row.className='vocalRow'
+   row.append(listen(e.start),e.text,e.gain>6?' · Check '+(e.offset>0?'+':'')+e.offset+'s':' · No strong shift detected')
+   $('spotList').append(row)
  }
  const match=project.lyricMatch
  if(project.directLyrics)$('summary').textContent='Direct TXT · '+$('summary').textContent
@@ -209,9 +268,18 @@ function review(q){
  }
 }
 $('hooks').onclick=()=>document.querySelectorAll('#proposals input[data-hook="true"]').forEach(el=>el.checked=true)
-for(const action of ['repair','reference','undo','choices','guide'])$(action).onclick=async()=>{
+for(const action of ['repair','reference','undo','choices','guide','recheck','split'])$(action).onclick=async()=>{
  if(busy)return
  const form=new FormData()
+ if(action==='recheck'||action==='split'){
+   if(dirty)return note('Save edits first, then review available checks.')
+   if(action==='recheck'&&!confirm('Realign the saved TXT and regroup voices using existing audio? This replaces the last Undo snapshot.'))return
+   if(action==='split'){
+     const picks=Array.from(document.querySelectorAll('#eventList input:checked'),el=>Number(el.value))
+     if(!picks.length)return note('Select a repeat to split.')
+     form.append('choices',JSON.stringify(picks))
+   }
+ }
  if(action==='choices'){
    if(dirty)return note('Save edits before selecting alternatives.')
    const checked=Array.from(document.querySelectorAll('#proposals input:checked'),e=>Number(e.value))

@@ -264,7 +264,16 @@ def voices(y,cues,count,encoder=None):
         if encoder is None:
             x=(x-x.mean(0))/(x.std(0)+1e-7);x[:,0]*=2
         if count==1:labels=np.zeros(len(x),dtype=int)
-        else:_,labels=kmeans2(x,count,minit='++',seed=17)
+        else:
+            # Prefer longer, voiced examples when fitting speaker centroids.
+            reliable=np.array([c['end']-c['start']>=1.15 for c in valid])
+            fit=x[reliable] if encoder is not None and reliable.sum()>=count*3 else x
+            def cluster(seed):
+                centers,_=kmeans2(fit,count,minit='++',seed=seed,iter=20)
+                distances=np.linalg.norm(fit[:,None,:]-centers[None,:,:],axis=2)
+                return float(np.sum(distances.min(1)**2)),centers
+            _,best=min((cluster(seed) for seed in (17,23,37,59)),key=lambda r:r[0])
+            labels=np.argmin(np.linalg.norm(x[:,None,:]-best[None,:,:],axis=2),axis=1)
         centers=np.array([x[labels==i].mean(0) if np.any(labels==i) else np.zeros(x.shape[1]) for i in range(count)])
         for c,label,feature in zip(valid,labels,x):
             c['role']='Voice '+chr(65+label)

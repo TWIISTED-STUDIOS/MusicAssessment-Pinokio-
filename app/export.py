@@ -69,6 +69,14 @@ def bundle(folder,p,stems):
         z.writestr('Lyrics.vtt',vtt);z.writestr('Lyrics.srt',srt)
         dump('Words',words);dump('Phones',phones)
         dump('Quality',p['quality'])
+        from vocal_checks import confidence
+        if 'performance' in p:dump('Performance',p['performance'])
+        table('AlignmentConfidence',['start','end','text','score'],[
+            dict(start=c['start'],end=c['end'],text=c['text'],score=confidence(c)) for c in p['cues']])
+        if 'vocalEvents' in p:
+            dump('VocalEvents',p['vocalEvents'])
+            table('VocalEvents',['start','end','kind','text'],p['vocalEvents'])
+            table('AudioChecks',['start','end','text','reading','offset','gain'],p['spotChecks'])
         if p.get('directLyrics'):
             z.writestr('ReferenceLyrics.txt','\n'.join(p['directLyrics'])+'\n')
         elif p.get('lyricMatch'):

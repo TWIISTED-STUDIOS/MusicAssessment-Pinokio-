@@ -11,6 +11,13 @@ from repair import audit, enhance, align as align_words
 from reference import apply_report
 from consensus import apply_choices,guide,lyric_lines
 from validation import validate_export
+from vocal_checks import prepare,accept_repeats
+from performance import Run
+
+def clear_reviews(p):
+    for key in ('omittedMetadata','vocalEvents','spotChecks'):
+        p.pop(key,None)
+
 
 def match_sheet(d,p,text,device,progress):
     progress('Matching reference lyrics to the transcript')
@@ -43,7 +50,7 @@ def folder(pid):
 def read(d):
     return json.loads((d/'project.json').read_text('utf8'))
 
-def begin(d,task):
+def begin(d,task,measure=None):
     if not lock.acquire(False):raise HTTPException(409,'Another job is running')
     state.clear();state.update(busy=True,id=d.name,stage='Starting',started=time.monotonic())
     def report(message):
@@ -51,7 +58,15 @@ def begin(d,task):
         print(message,flush=True)
     def work():
         try:
-            task(report)
+            run=Run(*measure) if measure else None
+            try:
+                task(report)
+                if run:
+                    result=read(d)
+                    result['performance']=run.finish()
+                    write_json(d/'project.json',result)
+            finally:
+                if run:run.stop.set()
             state.update(stage='Ready')
         except Exception as e:
             (d/'error.log').write_text(traceback.format_exc(),encoding='utf8')
@@ -73,7 +88,7 @@ def status():
     return dict(gpu=gpu,projects=sorted(items,key=lambda p:-p['modified']),job=job)
 
 @api.post('/api/import')
-def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False),deep:bool=Form(False),direct:bool=Form(False)):
+def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:str=Form('full'),model:str=Form('base.en'),voices:int=Form(2),meter:int=Form(4),cpu:bool=Form(False),english:bool=Form(False),deep:bool=Form(False),direct:bool=Form(False),keepTitle:bool=Form(False)):
     if model not in ['base.en','small.en','turbo','large-v3','off'] or meter not in [0,3,4] or not 0<=voices<=6:raise HTTPException(400,'Invalid analysis choices')
     if file.size and file.size>1024**3:raise HTTPException(413,'Audio exceeds 1 GB')
     if lock.locked():raise HTTPException(409,'Wait for your current task')
@@ -100,9 +115,13 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
     def task(progress):
         result=analyse(d,title,mode=='full',model,'cuda' if gpu and not cpu else 'cpu',voices,meter,progress,fast=english and not sheet and not deep)
         result.update(version=6,deep=deep,revision=0,voiceCount=voices,sourceHash=digest(d/'source'))
+        if sheet:
+            result['keepTitle']=keepTitle
+            lines,result['omittedMetadata']=prepare(lyric_lines(sheet),title,not keepTitle)
+            filtered='\n'.join(lines)
         if direct:
             result.update(fresh=True,transcript='Imported')
-            enhance(d,result,result['device'],progress,direct=lyric_lines(sheet))
+            enhance(d,result,result['device'],progress,direct=lines)
             validate_export(result)
         elif english and (model!='off' or result['cues']):
             result['fresh']=True
@@ -112,7 +131,7 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
         if sheet and not direct:
             try:
                 candidate=read(d)
-                match_sheet(d,candidate,sheet,result['device'],progress)
+                match_sheet(d,candidate,filtered,result['device'],progress)
                 revise(d,candidate)
             except Exception as exc:
                 # Keep the completed first pass usable if the reference is wrong.
@@ -120,7 +139,7 @@ def create(file:UploadFile=File(...),subtitle:UploadFile|None=File(None),mode:st
                 write_json(d/'project.json',result)
                 (d/'reference-error.log').write_text(traceback.format_exc(),encoding='utf8')
         (d/'source').unlink(missing_ok=True)
-    return begin(d,task)
+    return begin(d,task,('cuda' if gpu and not cpu else 'cpu','New analysis'))
 
 @api.get('/api/{pid}')
 def project(pid:str):
@@ -155,8 +174,11 @@ def save(pid:str,changes:dict):
             if name=='sections' and out!=p[name]:p['sectionsEdited']=True
             p[name]=sorted(out,key=lambda r:r['start'])
         if len(old)!=len(p['cues']):p['manualEdits']=True
+        if p.get('directLyrics') and set(old)!={(c['start'],c['end'],c['text']) for c in p['cues']}:
+            p['vocalEvents']=[];p['spotChecks']=[]
+            p['directLyrics']=[c['text'] for c in p['cues']]
         audit(p);p['revision']+=1;write_json(d/'project.json',p)
-        return dict(revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'],lyricReview=p.get('lyricReview',[]),manualEdits=p.get('manualEdits',False))
+        return dict(vocalEvents=p.get('vocalEvents',[]),spotChecks=p.get('spotChecks',[]),revision=p['revision'],markers=markers(p),quality=p['quality'],comparisons=p['comparisons'],lyricReview=p.get('lyricReview',[]),manualEdits=p.get('manualEdits',False))
     finally:lock.release()
 
 def revise(d,p):
@@ -188,6 +210,20 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
         if revision!=p['revision']:raise ValueError('Reload the latest project before repairing.')
         if action=='undo':
             p=json.loads((d/'before.json').read_text('utf8'))
+        elif action=='recheck':
+            if not p.get('directLyrics') or p.get('manualEdits'):
+                raise ValueError('Recheck requires an unedited direct TXT project.')
+            device='cuda' if gpu and p['device']=='cuda' else 'cpu'
+            lines,removed=prepare(p['directLyrics'],p['title'],not p.get('keepTitle'))
+            if removed:p['omittedMetadata']=removed
+            p.update(fresh=True,deep=False,device=device)
+            enhance(d,p,device,progress,direct=lines)
+            validate_export(p)
+        elif action=='split':
+            if not p.get('directLyrics'):raise ValueError('Direct TXT required.')
+            accept_repeats(p,set(json.loads(choices)))
+            align_words(d,p,progress)
+            validate_export(p)
         elif action=='choices':
             chosen=set(json.loads(choices))
             available={r['index'] for r in p.get('lyricReview',[])}
@@ -199,9 +235,11 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             if data:lyrics_text=data.decode('utf-8-sig')
             else:lyrics_text=lyrics
             if len(lyrics_text)>100000:raise ValueError('Choose a shorter lyric sheet.')
+            clear_reviews(p)
             match_sheet(d,p,lyrics_text,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data and filename.lower().endswith(('.vtt','.srt')):
             if len(data)>2000000:raise ValueError('Timed lyrics must be under 2 MB')
+            clear_reviews(p)
             p.pop('directLyrics',None)
             p.pop('lyricMatch',None)
             cues=captions(data.decode('utf-8-sig'))
@@ -212,6 +250,7 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         elif action=='reference' and data:
             progress('Checking reviewed report against track')
+            clear_reviews(p)
             p.pop('directLyrics',None)
             p.pop('lyricMatch',None)
             apply_report(p,io.BytesIO(data))
@@ -237,7 +276,8 @@ def repair(pid:str,revision:int=Form(...),report:UploadFile|None=File(None),acti
             else:enhance(d,p,'cuda' if gpu and p['device']=='cuda' else 'cpu',progress)
         else:raise ValueError('Select the reviewed report ZIP first.')
         revise(d,p)
-    return begin(d,task)
+    measure=('cuda' if gpu and read(d)['device']=='cuda' else 'cpu','Direct TXT recheck') if action=='recheck' else None
+    return begin(d,task,measure)
 
 @api.post('/api/{pid}/export')
 def export(pid:str,stems:bool=False):

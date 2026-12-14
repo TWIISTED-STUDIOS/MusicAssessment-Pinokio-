@@ -14,6 +14,17 @@ A local music analysis studio for Windows x64 and NVIDIA RTX. Built for Pinokio.
 
 Stop Soundmark in Pinokio and choose **Update from GitHub**. Start it again, open your project and select **Align English** to fill missing timings while keeping your lyrics, audio and stems. Use **Repair English** for transcript review on automatic projects.
 
+## Version 6.2 vocal review
+
+Use **Direct alignment · skip Whisper** with a full English TXT and four stems. For a saved, unedited V6.1 Direct TXT project, use **Recheck direct TXT**. It reuses saved audio and rebuilds vocal timings and speaker groups. Export valuable edits first. **Undo last pass** keeps one previous snapshot. A new pass replaces that snapshot.
+
+- Soundmark skips leading metadata fields and a likely title matching the audio filename, including long truncated names. The project shows skipped lines. Select **Keep title and metadata as sung words** on upload if the header belongs in the performance.
+- In **Direct TXT review**, play both parts of any proposed repeat. Tick **Split into two** for confirmed repetitions and choose **Apply selected repeats & align**. The app replaces the selected phrase with two timed copies. Other detected sounds remain listening suggestions. Held notes, reverb or stem leakage can resemble humming, ad-libs or backing vocals. Backing detection looks for simultaneous pitches and cannot identify individual singers.
+- Speaker grouping uses several initialisations and favours longer examples when enough are available. Check the resulting labels by ear. Selective checks rescore up to 16 low-agreement lines at nearby offsets using existing Wav2Vec2 output. They never move lines automatically.
+- **Alignment confidence** is an uncalibrated review score. Each scored line uses character agreement with the speech model times its timed-word fraction, reduced by a quarter if the nearby audio check favours a shift. The displayed average weights each scored line equally. A low score can reflect pronunciation or singing style. It does not measure the percentage of correct words or exact lip sync.
+- Performance.json records elapsed processing time for the new analysis or direct recheck. On CUDA it includes peak PyTorch allocated memory. When available, nvidia-smi samples device-wide utilisation every three seconds, including other applications. A later split or ZIP export does not change that recorded duration.
+- The ZIP includes AlignmentConfidence.csv and, for direct checks, VocalEvents.csv, VocalEvents.json and AudioChecks.csv. ReferenceLyrics.txt reflects the direct timeline after approved splits. Use the transcript comparison mode below for independent Whisper text.
+
 ## Version 6.1 speed options
 
 - With finished English lyrics, select **New track**, add the recording and TXT, and use **Direct alignment · skip Whisper**. Soundmark follows the supplied words in order through the audio using Wav2Vec2, then estimates phonemes and voice groups. Full mode still separates all four stems. The original lyric lines are in ReferenceLyrics.txt. This path skips transcription and its comparison and undo snapshot. Incorrect lyrics, missing repeats or an unrelated sheet can still produce plausible timestamps. Listen before relying on the results.

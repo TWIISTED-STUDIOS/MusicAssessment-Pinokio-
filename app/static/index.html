@@ -2,9 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soundmark 6.1 · Pinokio</title>
+<title>Soundmark 6.2 · Pinokio</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.1</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
+<header><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M4 15v6m7-14v22M18 3v30m7-23v16m7-12v8"/></svg>Soundmark</div><span class="sub">MUSIC ANALYSIS · V6.2</span><span class="spacer"></span><span id="device">Connecting…</span><select id="library" aria-label="Projects"><option>Projects</option></select><button id="new" class="primary">＋ New track</button></header>
 <main>
 <div id="alert" hidden role="alert"></div>
 <section id="home">
@@ -19,6 +19,7 @@
 <label>Beats per bar<select name="meter"><option value="4">4 · regular</option><option value="3">3 · regular</option><option value="0">Use raw predictions</option></select></label></div>
 <label>Reference lyrics · optional<input id="subtitle" type="file" name="subtitle" accept=".txt,.srt,.vtt"></label>
 <label id="directChoice" hidden>TXT processing<select id="direct" name="direct" disabled><option value="true">Direct alignment · skip Whisper</option><option value="false">Compare with Whisper</option></select></label>
+<label class="check" id="keepChoice" hidden><input type="checkbox" id="keepTitle" name="keepTitle" value="true"> Keep title and metadata as sung words</label>
 <small id="sheetHint">Use a plain English TXT file with one line per phrase and every repeat. SRT and VTT supply their own timestamps.</small>
 <label class="check"><input type="checkbox" checked id="english" name="english" value="true"> English verification, gap repair &amp; phonemes</label>
 <label class="check"><input type="checkbox" id="deep" name="deep" value="true"> Cross-check lyrics on mix and vocals</label>
@@ -41,6 +42,16 @@
 </section><div id="notice" hidden></div>
 <div class="panel review">
 <div class="between wrap"><strong id="summary"></strong><div class="actions"><button id="undo" hidden>Undo last pass</button><button id="repair">Repair English</button></div></div>
+<div id="metrics"></div>
+<div id="directReview" hidden>
+<div class="between wrap"><b>Direct TXT review</b><button id="recheck">Recheck direct TXT</button></div>
+<p id="removed" hidden></p>
+<details id="findings"><summary id="eventCount"></summary>
+<small>These are suggestions. Instrument bleed and held notes can sound like extra voices. Listen before splitting.</small>
+<div id="eventList"></div><button id="split" class="primary" hidden>Apply selected repeats &amp; align</button></details>
+<details id="spot"><summary id="spotCount"></summary>
+<small>Short audio checks compare nearby timings for weak lines. Offsets are suggestions only.</small><div id="spotList"></div></details>
+</div>
 <details id="decisions" hidden><summary id="decisionCount"></summary>
 <p>Listen to each line. Tick an alternative to use it, or tick an applied change to restore the original. Your selections will be realigned together.</p>
 <div id="proposals"></div>
